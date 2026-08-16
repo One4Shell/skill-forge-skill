@@ -16,7 +16,7 @@ commit-message-writer/
 ```markdown
 ---
 name: commit-message-writer
-description: Writes git commit messages following Conventional Commits format (type(scope): summary). Use whenever the user asks for a commit message, wants help committing changes, or asks you to "write a commit" for a diff or set of changes.
+description: 'Writes git commit messages following Conventional Commits format (type(scope): summary). Use whenever the user asks for a commit message, wants help committing changes, or asks you to "write a commit" for a diff or set of changes.'
 ---
 
 # commit-message-writer

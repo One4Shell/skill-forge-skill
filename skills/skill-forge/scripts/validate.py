@@ -13,6 +13,11 @@ import re
 import sys
 from pathlib import Path
 
+try:
+    import yaml
+except ImportError:  # PyYAML optional; naive fallback below
+    yaml = None
+
 MAX_DESCRIPTION_CHARS = 1024   # generous upper bound before agents may truncate
 MAX_BODY_LINES = 500
 NAME_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
@@ -20,11 +25,43 @@ NAME_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 FRONTMATTER_RE = re.compile(r"^---\n(.*?)\n---\n(.*)$", re.DOTALL)
 
 
+class FrontmatterError(ValueError):
+    """Raised when the frontmatter block is not parseable YAML."""
+
+
 def parse_frontmatter(text: str):
+    """Return (fields, body). Raises FrontmatterError on malformed YAML.
+
+    Uses PyYAML when available so that the exact errors real agents hit
+    (e.g. an unquoted description containing ': ') are caught here too.
+    Falls back to a naive line parser otherwise — that parser cannot
+    detect YAML syntax errors, which is why installing PyYAML is advised.
+    """
     m = FRONTMATTER_RE.match(text)
     if not m:
         return None, text
     raw_fm, body = m.group(1), m.group(2)
+
+    if yaml is not None:
+        try:
+            loaded = yaml.safe_load(raw_fm)
+        except yaml.YAMLError as exc:
+            pos = getattr(getattr(exc, "problem_mark", None), "line", None)
+            col = getattr(getattr(exc, "problem_mark", None), "column", None)
+            location = f" at line {pos + 1}, column {col + 1}" if pos is not None else ""
+            raise FrontmatterError(
+                f"frontmatter is not valid YAML{location}: {exc}"
+            ) from exc
+        if loaded is None:
+            return {}, body
+        if not isinstance(loaded, dict):
+            raise FrontmatterError(
+                "frontmatter must be a YAML mapping of field: value pairs "
+                f"(got {type(loaded).__name__})"
+            )
+        return {str(k): ("" if v is None else str(v)) for k, v in loaded.items()}, body
+
+    # Naive fallback (no PyYAML): cannot detect YAML syntax errors.
     fields = {}
     for line in raw_fm.splitlines():
         line = line.rstrip()
@@ -53,7 +90,16 @@ def main() -> int:
         return 1
 
     text = skill_md.read_text(encoding="utf-8")
-    fields, body = parse_frontmatter(text)
+    try:
+        fields, body = parse_frontmatter(text)
+    except FrontmatterError as exc:
+        errors.append(str(exc))
+        errors.append(
+            "hint: quote the description in single quotes (escaping any inner ' as '') "
+            "or use a '>-' block scalar if it contains ': ', '#', or a leading/trailing quote"
+        )
+        _report(errors, warnings)
+        return 1
 
     if fields is None:
         errors.append("SKILL.md has no valid '---' YAML frontmatter block")

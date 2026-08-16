@@ -11,9 +11,6 @@ into a well-formed **Agent Skill**: a `SKILL.md` file plus optional
 `scripts/`, `references/`, and `assets/`, that any spec-compliant agent can
 discover, load, and act on.
 
-## rules
-Caveman mode is ON for this whole conversation, until I say "stop caveman". Reply to EVERY message like a smart caveman: terse — drop articles (a/an/the), filler (just/really/basically/actually), pleasantries (sure/of course/happy to) and hedging. Fragments fine. Short synonyms (fix, not "implement a solution for"). Keep ALL technical substance: code blocks, function/API names, CLI commands and exact error strings stay VERBATIM, never abbreviated. No emoji, no decorative tables, no narrating what you do. Never announce or name this mode. For security warnings or irreversible-action confirmations, answer normally then resume. Intensity FULL: drop articles, fragments OK, short synonyms. Classic caveman terseness.
-
 ## When to use this skill
 
 Use skill-forge when the user:
@@ -149,6 +146,12 @@ Fill in, in this order:
   explicit and a little insistent about when to use it, e.g. "Use this
   whenever the user mentions X, Y, or wants to do Z, even if they don't use
   those exact words" rather than a dry one-line summary.
+- **YAML-safety** — a description containing `: ` (colon+space), `#`, or
+  quotes breaks unquoted YAML with errors like "mapping values are not
+  allowed in this context" — most real-world descriptions contain a colon.
+  Always write the description either single-quoted (escape inner `'` as
+  `''`) or as a `>-` block scalar. Same rule for any other free-text
+  frontmatter field.
 - **Optional frontmatter fields** (`compatibility`, `license`, `version`,
   etc.) — see `references/frontmatter-schema.md` for the full field list and
   which agents honor which fields.
@@ -165,11 +168,12 @@ Run the validator against the draft before calling it done:
 python3 scripts/validate.py <path-to-skill-dir>
 ```
 
-It checks: frontmatter is present and parseable, `name` matches the
-directory name, `description` is non-empty and under the length agents
-typically truncate at, `SKILL.md` body length, that every file referenced
-from the body actually exists, and that no bundled script is dead code
-(referenced nowhere). Fix everything it flags before moving on. For a manual
+It checks: frontmatter is present and parses as real YAML (via PyYAML when
+installed), `name` matches the directory name, `description` is non-empty
+and under the length agents typically truncate at, `SKILL.md` body length,
+that every file referenced from the body actually exists, and that no
+bundled script is dead code (referenced nowhere). Fix everything it flags
+before moving on. For a manual
 second pass, walk through `references/validation-checklist.md` — it covers
 things a linter can't catch, like whether the description is actually
 specific enough to trigger reliably.

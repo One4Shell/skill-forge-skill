@@ -96,6 +96,11 @@ Avoid the reverse failure too: a description so broad it triggers on
 unrelated requests. If the skill is narrow, say so explicitly ("only for
 X, not for Y").
 
+One mechanical trap: an unquoted description containing `: ` (colon+space)
+is invalid YAML — agents fail to load the skill with "mapping values are
+not allowed in this context". Always single-quote the value (escaping
+inner `'` as `''`) or use a `>-` block scalar.
+
 ## Writing style for the body
 
 - Write imperative, numbered steps — not a prose essay about the domain.

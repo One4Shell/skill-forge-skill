@@ -22,6 +22,14 @@ description: >-
 | `name`        | string | Lowercase, hyphen-separated (`my-skill`, not `MySkill` or `my_skill`). Must exactly match the containing directory's name. |
 | `description` | string | Non-empty. States both *what* the skill does and *when* to use it. No hard length limit in the spec, but keep it tight — long descriptions cost context on every single conversation, whether or not the skill fires, and some agent UIs truncate for display. A few hundred words is a reasonable ceiling. |
 
+**YAML-safety:** a plain (unquoted) description breaks the moment it
+contains `: ` (colon+space), `#`, or quote characters — the classic symptom
+is `Error in user YAML: mapping values are not allowed in this context`.
+Since most real descriptions contain a colon somewhere, always write the
+value either single-quoted (escaping any inner `'` as `''`) or as a `>-`
+block scalar, as in the examples throughout this file. The same applies to
+any other free-text field (`license`, `author`, ...).
+
 ## Optional fields
 
 | Field           | Type         | Purpose |
@@ -42,7 +50,7 @@ guaranteed behavior.
 ```yaml
 ---
 name: changelog-writer
-description: Drafts a CHANGELOG.md entry from a set of git commits or a PR diff, following Keep a Changelog format. Use whenever the user asks for release notes, a changelog entry, or to summarize what changed for a release.
+description: 'Drafts a CHANGELOG.md entry from a set of git commits or a PR diff, following Keep a Changelog format. Use whenever the user asks for release notes, a changelog entry, or to summarize what changed for a release.'
 ---
 ```
 
@@ -51,7 +59,10 @@ description: Drafts a CHANGELOG.md entry from a set of git commits or a PR diff,
 ```yaml
 ---
 name: changelog-writer
-description: Drafts a CHANGELOG.md entry from a set of git commits or a PR diff, following Keep a Changelog format. Use whenever the user asks for release notes, a changelog entry, or to summarize what changed for a release.
+description: >-
+  Drafts a CHANGELOG.md entry from a set of git commits or a PR diff,
+  following Keep a Changelog format. Use whenever the user asks for release
+  notes, a changelog entry, or to summarize what changed for a release.
 version: 1.2.0
 license: MIT
 compatibility: git
@@ -62,7 +73,9 @@ tags: [git, release, documentation]
 ## Validation
 
 `scripts/validate.py` checks:
-- Frontmatter block exists and parses
+- Frontmatter block exists and parses as real YAML when PyYAML is
+  installed (an unquoted description containing `: ` is reported as an
+  error, matching what agents' YAML loaders reject)
 - `name` is present and matches the directory name
 - `description` is present and not obviously missing trigger language
 - Body length against the ~500-line guideline

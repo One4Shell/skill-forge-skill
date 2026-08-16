@@ -6,6 +6,9 @@ list by hand — these are judgment calls a linter can't make.
 ## Frontmatter
 
 - [ ] `name` matches the directory name exactly
+- [ ] `description` is valid YAML — single-quoted or a `>-` block scalar if
+      it contains `: `, `#`, or quote characters (unquoted values cause
+      "mapping values are not allowed in this context" at load time)
 - [ ] `description` states both *what* the skill does and *when* to use it
 - [ ] `description` includes realistic trigger phrasing a user might
       actually type — not just formal terminology

@@ -84,12 +84,20 @@ render_template() {
     "$1" > "$2"
 }
 
+yaml_single_quote() {
+  # yaml_single_quote <string> — print <string> wrapped in single quotes,
+  # YAML-safe. A value like "Use this when: X" breaks unquoted YAML
+  # ("mapping values are not allowed in this context"), so always quote.
+  printf "'%s'" "${1//\'/\'\'}"
+}
+
 write_skill_md() {
   # write_skill_md <path>
+  QUOTED_DESCRIPTION="$(yaml_single_quote "$DESCRIPTION")"
   cat > "$1" <<EOF
 ---
 name: ${NAME}
-description: ${DESCRIPTION}
+description: ${QUOTED_DESCRIPTION}
 ---
 
 # ${NAME}
