@@ -1,0 +1,73 @@
+# Frontmatter Schema
+
+The YAML block at the top of every `SKILL.md`, delimited by `---` lines.
+Only `name` and `description` are universally required by the
+[Agent Skills specification](https://agentskills.io); everything else is
+optional and support varies by agent.
+
+## Required fields
+
+```yaml
+---
+name: my-skill
+description: >-
+  What this skill does, and specifically when to use it. This is the only
+  field that decides whether the skill triggers, so be concrete about
+  trigger phrasing, not just a summary of functionality.
+---
+```
+
+| Field         | Type   | Rules |
+|---------------|--------|-------|
+| `name`        | string | Lowercase, hyphen-separated (`my-skill`, not `MySkill` or `my_skill`). Must exactly match the containing directory's name. |
+| `description` | string | Non-empty. States both *what* the skill does and *when* to use it. No hard length limit in the spec, but keep it tight — long descriptions cost context on every single conversation, whether or not the skill fires, and some agent UIs truncate for display. A few hundred words is a reasonable ceiling. |
+
+## Optional fields
+
+| Field           | Type         | Purpose |
+|-----------------|--------------|---------|
+| `version`       | string       | Semver for the skill itself, useful once you're iterating and distributing updates. |
+| `license`       | string       | SPDX identifier (`MIT`, `Apache-2.0`, ...) if the skill is distributed separately from its parent project. |
+| `compatibility` | string/list  | Declares required tools/runtimes (e.g. `python3`, `node>=18`, a specific CLI). Rarely needed — only add it when the skill genuinely won't function without something not universally present. |
+| `author`        | string       | Attribution for shared/distributed skills. |
+| `tags`          | list         | Free-form categorization, useful for skill registries/marketplaces that list many skills. |
+
+Not every agent reads every optional field — `name` and `description` are
+the only ones you can rely on universally. Treat the rest as documentation
+for humans and for agents sophisticated enough to use them, not as
+guaranteed behavior.
+
+## Minimal valid example
+
+```yaml
+---
+name: changelog-writer
+description: Drafts a CHANGELOG.md entry from a set of git commits or a PR diff, following Keep a Changelog format. Use whenever the user asks for release notes, a changelog entry, or to summarize what changed for a release.
+---
+```
+
+## Fuller example
+
+```yaml
+---
+name: changelog-writer
+description: Drafts a CHANGELOG.md entry from a set of git commits or a PR diff, following Keep a Changelog format. Use whenever the user asks for release notes, a changelog entry, or to summarize what changed for a release.
+version: 1.2.0
+license: MIT
+compatibility: git
+tags: [git, release, documentation]
+---
+```
+
+## Validation
+
+`scripts/validate.py` checks:
+- Frontmatter block exists and parses
+- `name` is present and matches the directory name
+- `description` is present and not obviously missing trigger language
+- Body length against the ~500-line guideline
+- That files mentioned in the body actually exist, and that bundled files
+  are actually referenced from the body
+
+It does not (yet) validate optional fields beyond presence — review those by
+hand.
