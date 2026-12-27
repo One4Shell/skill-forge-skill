@@ -8,19 +8,21 @@
 # via `npx skills add <repo-url> --skill <name>` or its own install.sh the
 # moment it's pushed to GitHub, with no restructuring needed.
 #
-# Use --bare if you only want the skill folder itself, e.g. to drop directly
-# into an existing project's .agents/skills/ or .claude/skills/ without a
-# standalone repo around it.
+# Use --local to create the skill directly inside the current project at
+# <dir>/.pi/skills/<name>/ -- no LICENSE, README.md, or install.sh -- for
+# skills that live only in this project and are discovered by Pi.
+# --bare is kept as a deprecated alias for --local.
 #
 # Usage:
 #   init.sh --name <skill-name> [--dir <parent-dir>] [--description "..."]
-#           [--owner-repo <owner>/<repo>] [--bare]
+#           [--owner-repo <owner>/<repo>] [--local]
 set -euo pipefail
 
 NAME=""
 PARENT_DIR="."
 DESCRIPTION="TODO: describe what this skill does and exactly when an agent should use it."
 OWNER_REPO=""
+LOCAL=0
 BARE=0
 
 usage() {
@@ -29,16 +31,18 @@ Usage: init.sh --name <skill-name> [options]
 
 Options:
   --name <name>            Skill identifier, lowercase-hyphenated (required)
-  --dir <path>              Parent directory to create the repo/skill in (default: current directory)
-  --description "<text>"    Initial description for the frontmatter (default: TODO placeholder)
+  --dir <path>             Parent directory / project root (default: current directory)
+  --description "<text>"   Initial description for the frontmatter (default: TODO placeholder)
   --owner-repo <owner/repo> GitHub "owner/repo" to bake into README.md / install.sh
-                            (default: <your-org>/<name>-skill, fix it before publishing)
-  --bare                    Only create the skill/ folder itself -- no LICENSE,
-                            README.md, or install.sh. Use this when embedding
-                            straight into an existing project's
-                            .agents/skills/ or .claude/skills/ rather than
-                            shipping the skill as its own repo.
-  -h, --help                Show this help
+                           (default: <your-org>/<name>-skill, fix it before publishing)
+  --local                  Create the skill locally at <dir>/.pi/skills/<name>/ with
+                           only SKILL.md, scripts/, references/, assets/ -- no LICENSE,
+                           README.md, or install.sh. For skills that live inside this
+                           project rather than ship as a standalone repo.
+  --bare                   Deprecated alias for --local
+  -h, --help               Show this help
+
+Default (no --local): a full installable repo at <dir>/<name>-skill/.
 EOF
 }
 
@@ -48,7 +52,8 @@ while [[ $# -gt 0 ]]; do
     --dir) PARENT_DIR="$2"; shift 2 ;;
     --description) DESCRIPTION="$2"; shift 2 ;;
     --owner-repo) OWNER_REPO="$2"; shift 2 ;;
-    --bare) BARE=1; shift ;;
+    --local) LOCAL=1; shift ;;
+    --bare) LOCAL=1; BARE=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown option: $1" >&2; usage; exit 1 ;;
   esac
@@ -58,6 +63,10 @@ if [[ -z "$NAME" ]]; then
   echo "Error: --name is required" >&2
   usage
   exit 1
+fi
+
+if [[ $BARE -eq 1 ]]; then
+  echo "Warning: --bare is deprecated; use --local (creates <dir>/.pi/skills/<name>/)." >&2
 fi
 
 if [[ ! "$NAME" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]]; then
@@ -119,8 +128,8 @@ section if the skill has none.
 EOF
 }
 
-if [[ $BARE -eq 1 ]]; then
-  SKILL_DIR="${PARENT_DIR%/}/${NAME}"
+if [[ $LOCAL -eq 1 ]]; then
+  SKILL_DIR="${PARENT_DIR%/}/.pi/skills/${NAME}"
   if [[ -e "$SKILL_DIR" ]]; then
     echo "Error: $SKILL_DIR already exists" >&2
     exit 1
@@ -129,8 +138,12 @@ if [[ $BARE -eq 1 ]]; then
   touch "$SKILL_DIR/scripts/.gitkeep" "$SKILL_DIR/references/.gitkeep" "$SKILL_DIR/assets/.gitkeep"
   write_skill_md "$SKILL_DIR/SKILL.md"
 
-  echo "Created bare skill scaffold at: $SKILL_DIR"
+  echo "Created local skill scaffold at: $SKILL_DIR"
   find "$SKILL_DIR" -type f | sort
+  echo
+  echo "Next steps:"
+  echo "  1. Fill in ${SKILL_DIR}/SKILL.md"
+  echo "  2. Validate: python3 $(dirname "$0")/validate.py ${SKILL_DIR}"
   exit 0
 fi
 

@@ -75,12 +75,18 @@ tags: [git, release, documentation]
 `scripts/validate.py` checks:
 - Frontmatter block exists and parses as real YAML when PyYAML is
   installed (an unquoted description containing `: ` is reported as an
-  error, matching what agents' YAML loaders reject)
-- `name` is present and matches the directory name
-- `description` is present and not obviously missing trigger language
+  error, matching what agents' YAML loaders reject). Without PyYAML it
+  emits an explicit warning and uses a simple fallback parser that handles
+  quoted and block scalars but cannot detect YAML syntax errors.
+- `name` is present and matches the directory name; invalid
+  lowercase-hyphenated patterns and names over 64 chars are warnings
+- `description` is present, not obviously missing trigger language, and
+  under the 1024-char soft limit
 - Body length against the ~500-line guideline
-- That files mentioned in the body actually exist, and that bundled files
-  are actually referenced from the body
+- That skill-local relative paths mentioned in the body exist (URLs,
+  placeholders, and partial names inside longer extensions are ignored),
+  and that bundled files are referenced from the body
 
-It does not (yet) validate optional fields beyond presence — review those by
-hand.
+Pass `--strict` to make warnings produce a non-zero exit code. This is
+useful in CI or before publishing. It does not validate optional fields
+beyond presence — review those by hand.

@@ -98,16 +98,25 @@ organization for multi-variant skills, and common failure modes. This is a
 required step, not an optional one: it encodes hard-won conventions that
 aren't obvious from first principles.
 
-**By default, generate the full installable repo, not just the bare skill
-folder.** Skills produced by skill-forge should be as easy to install as
-the reference example at github.com/One4Shell/llm-wiki-skill: a repo root
-with `LICENSE`, `README.md`, and `install.sh` around a `skills/<name>/`
-directory, so the result works immediately with `npx skills add <repo-url>
---skill <name>` and with its own bundled `install.sh`, no restructuring
-needed after the fact. Read `references/repo-layout.md` for the full
-pattern and rationale.
+**Choose one of two modes before scaffolding:**
 
-To scaffold this automatically:
+- **Repo mode (default)** — for a skill meant to be shared/published. Generates
+  a full installable repo: `LICENSE`, `README.md`, and `install.sh` around a
+  `skills/<name>/` directory, so the result works immediately with
+  `npx skills add <repo-url> --skill <name>` and with its own bundled
+  `install.sh`, no restructuring needed after the fact. Mirror the reference
+  example at github.com/One4Shell/llm-wiki-skill. Read
+  `references/repo-layout.md` for the full pattern and rationale.
+- **Local mode** — for a skill that only lives inside the current project.
+  Generates just `./.pi/skills/<name>/` with `SKILL.md` and the optional
+  `scripts/`, `references/`, `assets/` directories — no `LICENSE`,
+  `README.md`, or `install.sh`. Pi discovers it automatically from the
+  project's `.pi/skills/` directory.
+
+Choose repo mode unless the user explicitly wants a project-local skill with
+no repository wrapper. When in doubt, ask which mode they want.
+
+To scaffold repo mode:
 
 ```bash
 bash scripts/init.sh --name "<skill-name>" --dir <parent-directory> \
@@ -115,24 +124,28 @@ bash scripts/init.sh --name "<skill-name>" --dir <parent-directory> \
   --owner-repo "<github-owner>/<skill-name>-skill"
 ```
 
-This creates `<parent-directory>/<skill-name>-skill/` — the full repo
-layout: `LICENSE`, `README.md`, `install.sh` (all pre-filled from the
-skill's name and description), plus `skills/<skill-name>/` with a starter
-`SKILL.md` and empty `scripts/`, `references/`, `assets/` directories
-(`.gitkeep`'d so they survive being committed empty). Fix the placeholder
-`--owner-repo` before publishing if you didn't pass a real one.
+This creates `<parent-directory>/<skill-name>-skill/` — the full repo layout:
+`LICENSE`, `README.md`, `install.sh` (all pre-filled from the skill's name
+and description), plus `skills/<skill-name>/` with a starter `SKILL.md` and
+empty `scripts/`, `references/`, `assets/` directories (`.gitkeep`'d so they
+survive being committed empty). Fix the placeholder `--owner-repo` before
+publishing if you didn't pass a real one.
 
-Only skip the repo wrapper — with `--bare` — when the skill is meant to
-live *inside* an existing project or monorepo rather than as its own
-distributable unit, e.g. dropping straight into that project's
-`.agents/skills/` or `.claude/skills/`:
+To scaffold local mode:
 
 ```bash
-bash scripts/init.sh --name "<skill-name>" --dir <parent-directory> --bare
+bash scripts/init.sh --name "<skill-name>" --dir <project-root> --local \
+  --description "<one-line trigger description>"
 ```
 
-This creates just `<parent-directory>/<skill-name>/` with `SKILL.md` and
-the empty resource directories — no `LICENSE`/`README.md`/`install.sh`.
+This creates `<project-root>/.pi/skills/<skill-name>/` with `SKILL.md` and
+the empty resource directories — nothing else. (`--dir` defaults to the
+current directory, so usually you can omit it.) `--owner-repo` is ignored in
+local mode. `--bare` is accepted as a deprecated alias for `--local`.
+
+Do **not** use local mode for a skill that should be distributed as its own
+repo; do **not** use repo mode when the user just wants the skill inside
+this project.
 
 ## Step 4 — Write SKILL.md
 
@@ -168,19 +181,22 @@ Run the validator against the draft before calling it done:
 python3 scripts/validate.py <path-to-skill-dir>
 ```
 
-It checks: frontmatter is present and parses as real YAML (via PyYAML when
-installed), `name` matches the directory name, `description` is non-empty
-and under the length agents typically truncate at, `SKILL.md` body length,
-that every file referenced from the body actually exists, and that no
-bundled script is dead code (referenced nowhere). Fix everything it flags
-before moving on. For a manual
-second pass, walk through `references/validation-checklist.md` — it covers
-things a linter can't catch, like whether the description is actually
-specific enough to trigger reliably.
+Pass `--strict` to treat warnings as errors — useful before publishing or
+in CI. It checks: frontmatter is present and parses as real YAML (via
+PyYAML when installed; without PyYAML it emits a warning and falls back to
+a simple parser that cannot detect YAML syntax errors), `name` matches the
+directory name and follows the lowercase-hyphenated pattern under 64 chars,
+`description` is non-empty, under the length agents typically truncate at,
+and includes trigger language, `SKILL.md` body length, that every skill-local
+file referenced from the body actually exists, and that no bundled resource
+is dead code (referenced nowhere). Fix everything it flags before moving on.
+For a manual second pass, walk through `references/validation-checklist.md`
+— it covers things a linter can't catch, like whether the description is
+actually specific enough to trigger reliably.
 
 ## Step 6 — Package and distribute
 
-If `scripts/init.sh` was run in its default (non-`--bare`) mode, the repo
+If `scripts/init.sh` was run in repo mode (the default), the repo
 is *already* installable: `LICENSE`, `README.md`, and `install.sh` are in
 place around `skills/<name>/`. At this point the remaining work is just:
 
@@ -190,9 +206,15 @@ place around `skills/<name>/`. At this point the remaining work is just:
 3. Confirm both install paths work: `npx skills add <repo-url> --skill
    <name>` and `curl -fsSL <raw-install.sh-url> | bash`.
 
-If instead the user only wants a one-off shareable artifact rather than a
-git-hosted repo (e.g. to attach to a message or drop manually into another
-agent's skills directory), package it:
+If `scripts/init.sh` was run in local mode (`--local`), there is no repo to
+prepare or push: the skill is already at `<project>/.pi/skills/<name>/` and
+Pi discovers it there. Just validate it (`scripts/validate.py`) and confirm
+`SKILL.md` has no leftover `TODO`s. Packaging is optional and only needed if
+the user later wants a shareable archive.
+
+If the user wants a one-off shareable artifact rather than a git-hosted repo
+(e.g. to attach to a message or drop manually into another agent's skills
+directory), package it:
 
 ```bash
 python3 scripts/package_skill.py <path-to-skill-dir> [--out <output.zip>]
@@ -227,7 +249,8 @@ publishing.
 
 - `scripts/init.sh` — scaffold a new skill. Default: a full installable
   repo (`LICENSE`, `README.md`, `install.sh`, `skills/<name>/`). Pass
-  `--bare` for just the skill folder.
+  `--local` for project-local `.pi/skills/<name>/` (no repo wrapper);
+  `--bare` is a deprecated alias for `--local`.
 - `scripts/validate.py` — lint a skill's frontmatter and structure
 - `scripts/package_skill.py` — zip a skill directory into a distributable
   `.skill`/`.zip` archive

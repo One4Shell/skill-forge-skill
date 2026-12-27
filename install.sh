@@ -7,7 +7,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/<owner>/skill-forge-skill/main/install.sh | bash -s -- --claude
 set -euo pipefail
 
-SKILL_FORGE_REPO="${SKILL_FORGE_REPO:-<your-org>/skill-forge-skill}"
+SKILL_FORGE_REPO="${SKILL_FORGE_REPO:-One4Shell/skill-forge-skill}"
 SKILL_FORGE_BRANCH="${SKILL_FORGE_BRANCH:-main}"
 
 TARGET_DIR="$(pwd)"

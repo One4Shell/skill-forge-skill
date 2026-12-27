@@ -56,7 +56,8 @@ list by hand — these are judgment calls a linter can't make.
 
 ## Before shipping / packaging
 
-- [ ] `scripts/validate.py <skill-dir>` passes with no errors
+- [ ] `scripts/validate.py <skill-dir>` passes with no errors; review the
+      warnings, or run with `--strict` to make them blocking
 - [ ] No leftover TODO placeholders from scaffolding
 - [ ] No hardcoded paths specific to the author's machine
 - [ ] License/attribution fields set if the skill will be distributed

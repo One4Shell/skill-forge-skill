@@ -1,50 +1,51 @@
 # skill-forge
 
-Installa lo skill agentico **skill-forge** in qualsiasi progetto: `SKILL.md`,
-i documenti di riferimento in `references/` (guida alla scrittura, schema del
-frontmatter, checklist di validazione, esempi), e `scripts/init.sh` per
-generare l'ossatura di un nuovo skill in pochi secondi.
+Installs the **skill-forge** agent skill into any project: `SKILL.md`,
+the reference documents in `references/` (authoring guide, frontmatter
+schema, validation checklist, examples), and `scripts/init.sh` to generate
+the skeleton of a new skill in seconds.
 
-Lo skill insegna al tuo agente di coding (Claude Code, OpenCode, Codex,
-Cursor e altri 70+) a **progettare, scrivere, validare e impacchettare skill
-complete** per agenti AI — seguendo la [Agent Skills specification](https://agentskills.io)
-e le convenzioni usate da Anthropic per Claude — invece di produrre ogni
-volta un `SKILL.md` improvvisato e incoerente. Vedi
-`skills/skill-forge/SKILL.md` per il pattern completo.
+The skill teaches your coding agent (Claude Code, OpenCode, Codex, Cursor,
+and 70+ others) to **design, write, validate, and package complete skills**
+for AI agents — following the [Agent Skills specification](https://agentskills.io)
+and the conventions used by Anthropic for Claude — instead of producing an
+improvised, inconsistent `SKILL.md` each time. See
+`skills/skill-forge/SKILL.md` for the complete workflow.
 
-## Installazione (consigliata)
+## Installation (recommended)
 
-Questo repo segue la [Agent Skills specification](https://agentskills.io),
-quindi si installa con un solo comando via [`npx skills`](https://github.com/vercel-labs/skills)
-— nessun clone, nessuna configurazione:
+This repository follows the [Agent Skills specification](https://agentskills.io),
+so it installs with a single command via [`npx skills`](https://github.com/vercel-labs/skills)
+— no cloning and no configuration:
 
 ```bash
 npx skills add https://github.com/One4Shell/skill-forge-skill --skill skill-forge
 ```
 
-`npx skills` rileva automaticamente quali agenti di coding hai installato e
-copia (o crea un symlink) lo skill nella directory corretta per ciascuno —
-`.agents/skills/` per OpenCode/Codex/Cursor/Amp, `.claude/skills/` per
-Claude Code, e così via. Aggiungi `-a <agent>` per un target specifico, o
-`-g` per un'installazione globale invece che per progetto.
+`npx skills` automatically detects which coding agents you have installed
+and copies (or creates a symlink for) the skill into the correct directory
+for each one — `.agents/skills/` for OpenCode/Codex/Cursor/Amp,
+`.claude/skills/` for Claude Code, and so on. Add `-a <agent>` to target a
+specific agent, or `-g` for a global installation instead of a per-project
+one.
 
-## Installazione (senza npm)
+## Installation (without npm)
 
-Se preferisci non dipendere dal CLI `skills`, usa l'installer shell incluso
-in questo repo:
+If you prefer not to depend on the `skills` CLI, use the shell installer
+included in this repository:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/One4Shell/skill-forge-skill/main/install.sh | bash
 ```
 
-Per passare opzioni attraverso la pipe, usa `bash -s --`:
+To pass options through the pipe, use `bash -s --`:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/One4Shell/skill-forge-skill/main/install.sh | bash -s -- --claude
 ```
 
-Oppure clona ed eseguilo in locale (nessun accesso di rete richiesto in fase
-di installazione):
+Alternatively, clone the repository and run the installer locally (no
+network access is required at install time):
 
 ```bash
 git clone https://github.com/One4Shell/skill-forge-skill.git
@@ -52,72 +53,108 @@ cd skill-forge-skill
 ./install.sh --dir /path/to/your/project
 ```
 
-### Opzioni di `install.sh`
+### `install.sh` options
 
 ```
---dir <path>     Root del progetto in cui installare (default: directory corrente)
---path <path>    Percorso di installazione custom, relativo a --dir
+--dir <path>     Project root to install into (default: current directory)
+--path <path>    Custom install path, relative to --dir
                   (default: .agents/skills/skill-forge)
---claude         Scorciatoia per --path .claude/skills/skill-forge
---force          Sovrascrive i file esistenti (default: salta i file già presenti)
--h, --help       Mostra l'help
+--claude         Shorthand for --path .claude/skills/skill-forge
+--force          Overwrite existing files (default: skip files that already exist)
+-h, --help       Show help
 ```
 
-Variabili d'ambiente (usate solo nel caso `curl | bash`, cioè senza checkout
-locale):
+Environment variables (used only in the `curl | bash` case, i.e. without a
+local checkout):
 
 ```
-SKILL_FORGE_REPO     "owner/repo" GitHub da cui scaricare (default incorporato in install.sh)
-SKILL_FORGE_BRANCH   Branch/ref da scaricare (default: main)
+SKILL_FORGE_REPO     GitHub "owner/repo" to fetch from (default built into install.sh)
+SKILL_FORGE_BRANCH   Branch/ref to fetch (default: main)
 ```
 
-Entrambi i metodi non sovrascrivono mai i file esistenti a meno che non si
-passi `--force`, quindi è sicuro rieseguirli.
+Both methods never overwrite existing files unless `--force` is passed, so
+they are safe to re-run.
 
-## Cosa viene installato
+## What gets installed
 
 ```
-skills/skill-forge/                 # layout del repo — scopribile anche come .agents/skills/skill-forge
-├── SKILL.md                        # entry point che l'agente legge
+skills/skill-forge/                 # repository layout — also discoverable as .agents/skills/skill-forge
+├── SKILL.md                        # entry point the agent reads
 ├── scripts/
-│   ├── init.sh                     # genera un intero repo installabile per un nuovo skill (default), o solo la cartella skill con --bare
-│   ├── validate.py                 # valida frontmatter, struttura e lunghezza del SKILL.md
-│   └── package_skill.py            # impacchetta uno skill in un archivio .skill/.zip distribuibile
+│   ├── init.sh                     # generates a complete installable repo for a new skill (default), or a local .pi/skills/<name>/ with --local
+│   ├── validate.py                 # validates frontmatter, structure, and SKILL.md length
+│   └── package_skill.py            # packages a skill into a distributable .skill/.zip archive
 ├── references/
-│   ├── authoring-guide.md          # come scrivere un SKILL.md efficace (progressive disclosure, ecc.)
-│   ├── frontmatter-schema.md       # schema/campi del frontmatter YAML
-│   ├── validation-checklist.md     # checklist di revisione pre-rilascio
-│   ├── examples.md                 # tre skill di esempio a complessità crescente
-│   └── repo-layout.md              # il pattern "repo installabile" (LICENSE+README+install.sh+skills/<nome>/)
+│   ├── authoring-guide.md          # how to write an effective SKILL.md (progressive disclosure, etc.)
+│   ├── frontmatter-schema.md       # YAML frontmatter schema and fields
+│   ├── validation-checklist.md     # pre-release review checklist
+│   ├── examples.md                 # three example skills of increasing complexity
+│   └── repo-layout.md              # the installable-repo pattern (LICENSE + README + install.sh + skills/<name>/)
 └── assets/repo-template/
-    ├── README.md.tmpl               # template usato da init.sh per generare il README del nuovo skill
-    ├── install.sh.tmpl              # template usato da init.sh per generare l'installer del nuovo skill
-    └── LICENSE.tmpl                 # template di licenza (MIT di default)
+    ├── README.md.tmpl               # template used by init.sh to generate the new skill's README
+    ├── install.sh.tmpl              # template used by init.sh to generate the new skill's installer
+    └── LICENSE.tmpl                 # license template (MIT by default)
 ```
 
-## Dopo l'installazione
+## After installation
 
-Fai puntare il tuo agente a un progetto che contiene lo skill, poi fagli
-generare un nuovo skill **già nella stessa struttura installabile di
-questo repo** (`LICENSE` + `README.md` + `install.sh` + `skills/<nome>/`):
+Point your agent at a project containing the skill, then ask it to generate
+a new skill in one of two modes:
+
+### Mode 1 — complete GitHub repository (default)
+
+Generates `LICENSE` + `README.md` + `install.sh` + `skills/<name>/`, using
+the same installable structure as this repository:
 
 ```bash
 bash .agents/skills/skill-forge/scripts/init.sh \
-  --name "il-mio-skill" \
+  --name "my-skill" \
   --dir ./output \
-  --description "Cosa fa e quando va usato" \
-  --owner-repo "tuo-org/il-mio-skill-skill"
+  --description "What it does and when to use it" \
+  --owner-repo "your-org/my-skill-skill"
 ```
 
-Il risultato (`./output/il-mio-skill-skill/`) è installabile da subito, una
-volta pubblicato su GitHub, sia via `npx skills add <url> --skill
-il-mio-skill` sia via il suo stesso `install.sh` — nessuna riorganizzazione
-successiva necessaria. Usa `--bare` se invece vuoi solo la cartella dello
-skill da incollare in un progetto/monorepo esistente.
+The result (`./output/my-skill-skill/`) is immediately installable once
+published to GitHub, both via `npx skills add <url> --skill my-skill` and
+via its own `install.sh` — no subsequent restructuring is required.
 
-Il tuo agente prenderà da lì il `SKILL.md`, guidandoti nell'intervista sui
-requisiti, nella scrittura, nella validazione automatica e nell'eventuale
-pubblicazione finale.
+### Mode 2 — project-local skill (`.pi/skills/`)
+
+Generates only `.pi/skills/<name>/` (with `SKILL.md`, `scripts/`,
+`references/`, `assets/`), without `LICENSE`, `README.md`, or `install.sh`:
+
+```bash
+bash .agents/skills/skill-forge/scripts/init.sh \
+  --name "my-skill" \
+  --dir . \
+  --local \
+  --description "What it does and when to use it"
+```
+
+The result (`./.pi/skills/my-skill/`) is discovered automatically by Pi in
+the current project. `--bare` remains accepted as a deprecated alias for
+`--local`.
+
+Your agent will use the `SKILL.md` from there to guide you through the
+requirements interview, authoring, automated validation, and — in repo
+mode — the final publication step.
+
+## Development
+
+Run the local test suite (Python standard library only):
+
+```bash
+python3 -m unittest discover -s tests -v
+```
+
+To treat validator warnings as errors:
+
+```bash
+python3 skills/skill-forge/scripts/validate.py --strict skills/skill-forge
+```
+
+Full YAML validation requires PyYAML; without it, the validator emits an
+explicit warning and uses its fallback parser.
 
 ## License
 
