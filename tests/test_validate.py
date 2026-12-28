@@ -116,6 +116,34 @@ class TestStructureAndFrontmatter(ValidateTestBase):
         )
         self.assertEqual(quoted["description"], "It's fine")
 
+    def test_crlf_frontmatter_and_missing_trailing_newline_parse(self):
+        validate.yaml = None
+        fields, body = validate.parse_frontmatter(
+            "---\r\nname: my-skill\r\ndescription: 'Use this when X.'\r\n---\r\nbody\r\n"
+        )
+        self.assertEqual(fields["name"], "my-skill")
+        self.assertEqual(fields["description"], "Use this when X.")
+        self.assertEqual(body, "body\n")
+
+        fields, body = validate.parse_frontmatter(
+            "---\nname: my-skill\ndescription: 'Use this when X.'\n---"
+        )
+        self.assertEqual(fields["name"], "my-skill")
+        self.assertEqual(body, "")
+
+    @unittest.skipUnless(real_yaml is not None, "PyYAML not installed")
+    def test_non_string_required_fields_are_errors(self):
+        validate.yaml = real_yaml
+        skill_dir = self.tmp / "my-skill"
+        self.write_skill(
+            skill_dir,
+            "name: [my-skill]\ndescription: [Use this when X.]",
+            "body\n",
+        )
+        errors, _ = validate.validate_skill(skill_dir)
+        self.assertTrue(any("'name' must be a string" in e for e in errors))
+        self.assertTrue(any("'description' must be a string" in e for e in errors))
+
     def test_missing_pyyaml_warning_and_strict_failure(self):
         skill_dir = self.make_skill()
         errors, warnings = validate.validate_skill(skill_dir)
@@ -174,16 +202,15 @@ class TestFieldChecks(ValidateTestBase):
         errors, _ = validate.validate_skill(skill_dir)
         self.assertTrue(any("does not match directory name" in e for e in errors))
 
-    def test_name_pattern_and_length_are_warnings(self):
+    def test_name_pattern_and_length_are_errors(self):
         invalid_dir = self.tmp / "My_Skill"
         self.write_skill(
             invalid_dir,
             "name: My_Skill\ndescription: 'Does X. Use this when Y.'",
             "body\n",
         )
-        errors, warnings = validate.validate_skill(invalid_dir)
-        self.assertEqual(errors, [])
-        self.assertTrue(any("not lowercase-hyphenated" in w for w in warnings))
+        errors, _ = validate.validate_skill(invalid_dir)
+        self.assertTrue(any("violates the Agent Skills spec" in e for e in errors))
 
         long_name = "a" * 65
         long_dir = self.tmp / long_name
@@ -192,9 +219,22 @@ class TestFieldChecks(ValidateTestBase):
             f"name: {long_name}\ndescription: 'Does X. Use this when Y.'",
             "body\n",
         )
-        errors, warnings = validate.validate_skill(long_dir)
-        self.assertEqual(errors, [])
-        self.assertTrue(any("over the 64-char soft limit" in w for w in warnings))
+        errors, _ = validate.validate_skill(long_dir)
+        self.assertTrue(any("64-char Agent Skills limit" in e for e in errors))
+
+    def test_double_or_leading_hyphen_name_is_error(self):
+        for bad_name in ("-bad", "bad-", "bad--name"):
+            with self.subTest(bad_name=bad_name):
+                skill_dir = self.tmp / bad_name
+                self.write_skill(
+                    skill_dir,
+                    f"name: '{bad_name}'\ndescription: 'Use this when X.'",
+                    "body\n",
+                )
+                errors, _ = validate.validate_skill(skill_dir)
+                self.assertTrue(
+                    any("violates the Agent Skills spec" in e for e in errors)
+                )
 
     def test_description_missing_is_error(self):
         skill_dir = self.tmp / "my-skill"
@@ -202,24 +242,34 @@ class TestFieldChecks(ValidateTestBase):
         errors, _ = validate.validate_skill(skill_dir)
         self.assertTrue(any("missing 'description'" in e for e in errors))
 
-    def test_description_too_long_warns(self):
+    def test_description_too_long_is_error(self):
         description = "Use this when " + ("a" * 1025)
         skill_dir = self.make_skill(description=description)
-        errors, warnings = validate.validate_skill(skill_dir)
-        self.assertEqual(errors, [])
-        self.assertTrue(any("over the 1024-char soft limit" in w for w in warnings))
+        errors, _ = validate.validate_skill(skill_dir)
+        self.assertTrue(any("1024-char Agent Skills limit" in e for e in errors))
+
+    def test_empty_description_is_error(self):
+        skill_dir = self.make_skill(description="   ")
+        errors, _ = validate.validate_skill(skill_dir)
+        self.assertTrue(any("missing 'description'" in e for e in errors))
 
     def test_description_trigger_cue_heuristic(self):
         no_cue = self.make_skill(name="no-cue", description="Formats reports.")
         _, warnings = validate.validate_skill(no_cue)
         self.assertTrue(any("doesn't obviously state *when*" in w for w in warnings))
 
-        italian = self.make_skill(
-            name="italian-cue",
-            description="Formatta report. Usa quando serve.",
-        )
-        _, warnings = validate.validate_skill(italian)
-        self.assertFalse(any("doesn't obviously state *when*" in w for w in warnings))
+        for name, description in (
+            ("italian-cue", "Formatta report. Usa quando serve."),
+            ("spanish-cue", "Formatea informes. Usa cuando sea necesario."),
+            ("french-cue", "Formate des rapports. Utilisez quand c'est utile."),
+            ("german-cue", "Formatiert Berichte. Verwende dies bei Bedarf."),
+        ):
+            with self.subTest(name=name):
+                skill = self.make_skill(name=name, description=description)
+                _, warnings = validate.validate_skill(skill)
+                self.assertFalse(
+                    any("doesn't obviously state *when*" in w for w in warnings)
+                )
 
     def test_body_over_500_non_blank_lines_warns(self):
         skill_dir = self.make_skill(body="\n".join("line" for _ in range(501)))
@@ -264,6 +314,25 @@ class TestReferencesAndOrphans(ValidateTestBase):
         errors, warnings = validate.validate_skill(skill_dir)
         self.assertEqual(errors, [])
         self.assertTrue(any("scripts/unused.sh exists but is never referenced" in w for w in warnings))
+
+    def test_orphan_match_requires_whole_basename_token(self):
+        skill_dir = self.make_skill(body="Read scripts/reuse.sh first.\n")
+        orphan = skill_dir / "scripts" / "use.sh"
+        orphan.parent.mkdir(parents=True)
+        orphan.write_text("#!/usr/bin/env bash\n", encoding="utf-8")
+
+        errors, warnings = validate.validate_skill(skill_dir)
+        self.assertEqual(errors, [])
+        self.assertTrue(any("scripts/use.sh exists but is never referenced" in w for w in warnings))
+
+
+class TestSelfCheck(unittest.TestCase):
+    def test_skill_forge_validates_without_blocking_errors(self):
+        skill_dir = REPO_ROOT / "skills" / "skill-forge"
+        errors, warnings = validate.validate_skill(skill_dir)
+        self.assertEqual(errors, [])
+        unexpected = [w for w in warnings if "PyYAML not installed" not in w]
+        self.assertEqual(unexpected, [])
 
 
 if __name__ == "__main__":

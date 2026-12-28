@@ -82,8 +82,8 @@ skills/skill-forge/                 # repository layout — also discoverable as
 ├── SKILL.md                        # entry point the agent reads
 ├── scripts/
 │   ├── init.sh                     # generates a complete installable repo for a new skill (default), or a local .pi/skills/<name>/ with --local
-│   ├── validate.py                 # validates frontmatter, structure, and SKILL.md length
-│   └── package_skill.py            # packages a skill into a distributable .skill/.zip archive
+│   ├── validate.py                 # enforces Agent Skills spec fields and warns on structure/reference issues
+│   └── package_skill.py            # validates and packages a skill into a distributable .skill/.zip archive
 ├── references/
 │   ├── authoring-guide.md          # how to write an effective SKILL.md (progressive disclosure, etc.)
 │   ├── frontmatter-schema.md       # YAML frontmatter schema and fields
@@ -114,9 +114,11 @@ bash .agents/skills/skill-forge/scripts/init.sh \
   --owner-repo "your-org/my-skill-skill"
 ```
 
-The result (`./output/my-skill-skill/`) is immediately installable once
-published to GitHub, both via `npx skills add <url> --skill my-skill` and
-via its own `install.sh` — no subsequent restructuring is required.
+`--name` must be lowercase-hyphenated and at most 64 characters; invalid
+names are rejected before anything is created. The result
+(`./output/my-skill-skill/`) is immediately installable once published to
+GitHub, both via `npx skills add <url> --skill my-skill` and via its own
+`install.sh` — no subsequent restructuring is required.
 
 ### Mode 2 — project-local skill (`.pi/skills/`)
 
@@ -139,6 +141,25 @@ Your agent will use the `SKILL.md` from there to guide you through the
 requirements interview, authoring, automated validation, and — in repo
 mode — the final publication step.
 
+## Validation and packaging behavior
+
+`validate.py` treats Agent Skills specification violations as blocking
+errors: missing/mismatched/invalid `name` (including over 64 characters) and
+missing/empty `description` (including over 1024 characters). Malformed YAML
+is an error when PyYAML is available. Trigger phrasing, body length,
+skill-local paths, and orphaned bundled files are warnings; use `--strict`
+to make warnings blocking.
+
+`package_skill.py` validates the skill before writing the archive and
+refuses skills with blocking errors unless `--allow-invalid` is passed. It
+excludes `.git`, caches, `.DS_Store`, `.gitkeep`, `.pyc`, and `.pyo`, refuses
+an output path inside the skill directory, and only overwrites an existing
+archive when `--force` is passed:
+
+```bash
+python3 .agents/skills/skill-forge/scripts/package_skill.py path/to/my-skill
+```
+
 ## Development
 
 Run the local test suite (Python standard library only):
@@ -154,7 +175,9 @@ python3 skills/skill-forge/scripts/validate.py --strict skills/skill-forge
 ```
 
 Full YAML validation requires PyYAML; without it, the validator emits an
-explicit warning and uses its fallback parser.
+explicit warning and uses its fallback parser. The test suite covers the
+validator, `init.sh` end-to-end, `package_skill.py`, and a self-check of
+this skill.
 
 ## License
 

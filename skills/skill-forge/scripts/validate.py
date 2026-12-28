@@ -26,19 +26,29 @@ NAME_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 TRIGGER_CUES = (
     "use when",
     "use this",
+    "use whenever",
+    "when the user",
     "whenever",
     "trigger",
-    "quando",
     "usa quando",
+    "usare quando",
     "utilizza",
-    "usare",
+    "quando l'utente",
+    "usa cuando",
+    "cuando el usuario",
+    "utilisez quand",
+    "utiliser quand",
+    "quand l'utilisateur",
+    "verwende",
+    "benutze",
+    "wenn der benutzer",
 )
-REF_EXTENSIONS = "md|py|sh|json|txt|yaml|yml|js|ts|tsx|jsx|toml|ini|cfg|html|css|csv"
+REF_EXTENSIONS = "md|py|sh|json|txt|yaml|yml|js|ts|tsx|jsx|toml|ini|cfg|html|css|csv|tmpl"
 REF_RE = re.compile(
     rf"[\w./-]+\.(?:{REF_EXTENSIONS})(?![\w.-])"
 )
 
-FRONTMATTER_RE = re.compile(r"^---\n(.*?)\n---\n(.*)$", re.DOTALL)
+FRONTMATTER_RE = re.compile(r"^---\n(.*?)\n---(?:\n(.*))?$", re.DOTALL)
 
 
 class FrontmatterError(ValueError):
@@ -124,10 +134,11 @@ def parse_frontmatter(text: str):
     Falls back to a naive line parser otherwise — that parser cannot
     detect YAML syntax errors, which is why installing PyYAML is advised.
     """
+    text = text.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
     m = FRONTMATTER_RE.match(text)
     if not m:
         return None, text
-    raw_fm, body = m.group(1), m.group(2)
+    raw_fm, body = m.group(1), m.group(2) or ""
 
     if yaml is not None:
         try:
@@ -146,7 +157,7 @@ def parse_frontmatter(text: str):
                 "frontmatter must be a YAML mapping of field: value pairs "
                 f"(got {type(loaded).__name__})"
             )
-        return {str(k): ("" if v is None else str(v)) for k, v in loaded.items()}, body
+        return {str(k): v for k, v in loaded.items()}, body
 
     return _parse_frontmatter_fallback(raw_fm), body
 
@@ -184,32 +195,43 @@ def validate_skill(skill_dir: Path) -> tuple[list[str], list[str]]:
             "install PyYAML for full validation"
         )
 
-    name = fields.get("name", "")
-    description = fields.get("description", "")
-
-    if not name:
+    raw_name = fields.get("name")
+    name = ""
+    if raw_name is None or (isinstance(raw_name, str) and not raw_name.strip()):
         errors.append("frontmatter is missing 'name'")
+    elif not isinstance(raw_name, str):
+        errors.append("frontmatter 'name' must be a string")
     else:
+        name = raw_name
         if name != skill_dir.name:
             errors.append(
                 f"frontmatter name '{name}' does not match directory name '{skill_dir.name}'"
             )
         if not NAME_RE.match(name):
-            warnings.append(
-                f"name '{name}' is not lowercase-hyphenated (expected pattern like 'my-skill')"
+            errors.append(
+                f"name '{name}' violates the Agent Skills spec: use lowercase "
+                "letters/digits separated by single hyphens (pattern like 'my-skill')"
             )
         if len(name) > MAX_NAME_CHARS:
-            warnings.append(
-                f"name is {len(name)} chars, over the {MAX_NAME_CHARS}-char soft limit"
+            errors.append(
+                f"name is {len(name)} chars, over the {MAX_NAME_CHARS}-char "
+                "Agent Skills limit"
             )
 
-    if not description:
+    raw_description = fields.get("description")
+    description = ""
+    if raw_description is None or (
+        isinstance(raw_description, str) and not raw_description.strip()
+    ):
         errors.append("frontmatter is missing 'description'")
+    elif not isinstance(raw_description, str):
+        errors.append("frontmatter 'description' must be a string")
     else:
+        description = raw_description
         if len(description) > MAX_DESCRIPTION_CHARS:
-            warnings.append(
+            errors.append(
                 f"description is {len(description)} chars, over the "
-                f"{MAX_DESCRIPTION_CHARS}-char soft limit — some agents may truncate it"
+                f"{MAX_DESCRIPTION_CHARS}-char Agent Skills limit"
             )
         lowered = description.lower()
         if not any(cue in lowered for cue in TRIGGER_CUES):
@@ -226,10 +248,14 @@ def validate_skill(skill_dir: Path) -> tuple[list[str], list[str]]:
         )
 
     # Check skill-local relative paths mentioned in the body. URLs and
-    # illustrative placeholders are ignored, as are partial basenames inside
-    # longer extensions such as README.md.tmpl.
+    # illustrative placeholders are ignored; extension matching includes
+    # template suffixes such as README.md.tmpl.
     scan_body = re.sub(r"https?://\S+", " ", body)
     referenced = set(REF_RE.findall(scan_body))
+    mentioned = {
+        ref[2:] if ref.startswith("./") else ref
+        for ref in referenced
+    }
     for ref in sorted(referenced):
         if ref.startswith(("/", "//")) or any(ch in ref for ch in "<>{}"):
             continue
@@ -248,7 +274,7 @@ def validate_skill(skill_dir: Path) -> tuple[list[str], list[str]]:
         for f in sorted(d.rglob("*")):
             if f.is_file() and f.name != ".gitkeep":
                 rel = f.relative_to(skill_dir).as_posix()
-                if rel not in body and f.name not in body:
+                if rel not in mentioned and f.name not in mentioned:
                     warnings.append(f"{rel} exists but is never referenced from SKILL.md body")
 
     return errors, warnings

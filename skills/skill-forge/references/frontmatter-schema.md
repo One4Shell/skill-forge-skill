@@ -1,9 +1,10 @@
 # Frontmatter Schema
 
 The YAML block at the top of every `SKILL.md`, delimited by `---` lines.
-Only `name` and `description` are universally required by the
-[Agent Skills specification](https://agentskills.io); everything else is
-optional and support varies by agent.
+Only `name` and `description` are required by the
+[Agent Skills specification](https://agentskills.io). Optional field support
+varies by agent, so treat the rest as useful metadata rather than guaranteed
+behavior.
 
 ## Required fields
 
@@ -17,33 +18,37 @@ description: >-
 ---
 ```
 
-| Field         | Type   | Rules |
-|---------------|--------|-------|
-| `name`        | string | Lowercase, hyphen-separated (`my-skill`, not `MySkill` or `my_skill`). Must exactly match the containing directory's name. |
-| `description` | string | Non-empty. States both *what* the skill does and *when* to use it. No hard length limit in the spec, but keep it tight — long descriptions cost context on every single conversation, whether or not the skill fires, and some agent UIs truncate for display. A few hundred words is a reasonable ceiling. |
+| Field | Rules |
+|-------|-------|
+| `name` | Lowercase letters/digits separated by single hyphens (`my-skill`, not `MySkill` or `my_skill`). No leading/trailing/double hyphens. Maximum 64 characters. Must exactly match the containing directory's name. |
+| `description` | Non-empty string, maximum 1024 characters. States both *what* the skill does and *when* to use it, with realistic user phrasings. |
 
-**YAML-safety:** a plain (unquoted) description breaks the moment it
-contains `: ` (colon+space), `#`, or quote characters — the classic symptom
-is `Error in user YAML: mapping values are not allowed in this context`.
-Since most real descriptions contain a colon somewhere, always write the
-value either single-quoted (escaping any inner `'` as `''`) or as a `>-`
-block scalar, as in the examples throughout this file. The same applies to
-any other free-text field (`license`, `author`, ...).
+**YAML safety:** a plain unquoted scalar breaks on `: ` (colon+space), a
+leading `#`, or certain quote patterns. The classic symptom is
+`Error in user YAML: mapping values are not allowed in this context`.
+Write free-text values as a `>-` block scalar or single-quoted string
+(escaping inner `'` as `''`). This applies to every free-text field.
 
 ## Optional fields
 
-| Field           | Type         | Purpose |
-|-----------------|--------------|---------|
-| `version`       | string       | Semver for the skill itself, useful once you're iterating and distributing updates. |
-| `license`       | string       | SPDX identifier (`MIT`, `Apache-2.0`, ...) if the skill is distributed separately from its parent project. |
-| `compatibility` | string/list  | Declares required tools/runtimes (e.g. `python3`, `node>=18`, a specific CLI). Rarely needed — only add it when the skill genuinely won't function without something not universally present. |
-| `author`        | string       | Attribution for shared/distributed skills. |
-| `tags`          | list         | Free-form categorization, useful for skill registries/marketplaces that list many skills. |
+Standard Agent Skills fields:
 
-Not every agent reads every optional field — `name` and `description` are
-the only ones you can rely on universally. Treat the rest as documentation
-for humans and for agents sophisticated enough to use them, not as
-guaranteed behavior.
+| Field | Type | Purpose |
+|-------|------|---------|
+| `license` | string | SPDX identifier (`MIT`, `Apache-2.0`, ...) when the skill is distributed separately from a parent project. |
+| `compatibility` | string | Required tools/runtimes (e.g. `python3`, `node>=18`, a specific CLI), up to 500 characters. Add only when the skill genuinely cannot work without something. |
+| `metadata` | mapping | Free-form string key/value data for human or registry use. Put custom fields such as version, author, or tags here instead of inventing top-level keys. |
+| `allowed-tools` | string | Agent-specific tool restrictions, where supported (for example Claude Code). Ignored by agents that do not implement it. |
+
+Non-standard top-level fields such as `version`, `author`, or `tags` may be
+ignored by agents and registries. Prefer `metadata` for custom information:
+
+```yaml
+metadata:
+  version: 1.2.0
+  author: your-org
+  tags: [git, release, documentation]
+```
 
 ## Minimal valid example
 
@@ -63,30 +68,28 @@ description: >-
   Drafts a CHANGELOG.md entry from a set of git commits or a PR diff,
   following Keep a Changelog format. Use whenever the user asks for release
   notes, a changelog entry, or to summarize what changed for a release.
-version: 1.2.0
 license: MIT
 compatibility: git
-tags: [git, release, documentation]
+metadata:
+  version: 1.2.0
+  tags: [git, release, documentation]
 ---
 ```
 
-## Validation
+## Validation behavior
 
-`scripts/validate.py` checks:
-- Frontmatter block exists and parses as real YAML when PyYAML is
-  installed (an unquoted description containing `: ` is reported as an
-  error, matching what agents' YAML loaders reject). Without PyYAML it
-  emits an explicit warning and uses a simple fallback parser that handles
-  quoted and block scalars but cannot detect YAML syntax errors.
-- `name` is present and matches the directory name; invalid
-  lowercase-hyphenated patterns and names over 64 chars are warnings
-- `description` is present, not obviously missing trigger language, and
-  under the 1024-char soft limit
-- Body length against the ~500-line guideline
-- That skill-local relative paths mentioned in the body exist (URLs,
-  placeholders, and partial names inside longer extensions are ignored),
-  and that bundled files are referenced from the body
+`scripts/validate.py` enforces the required Agent Skills rules as blocking
+errors:
 
-Pass `--strict` to make warnings produce a non-zero exit code. This is
-useful in CI or before publishing. It does not validate optional fields
-beyond presence — review those by hand.
+- `name` is present, a string, matches the directory name, follows the
+  lowercase-hyphenated pattern, and is at most 64 characters.
+- `description` is present, a string, non-empty, and at most 1024
+  characters.
+
+Warnings cover heuristic checks: missing trigger phrasing (checked against
+common English, Italian, Spanish, French, and German cues), body length,
+skill-local paths mentioned in the body, and bundled files never mentioned
+from `SKILL.md`. Malformed YAML is an error when PyYAML is installed; without
+PyYAML the validator warns and uses a limited fallback parser. Pass
+`--strict` to make warnings fail. Optional fields beyond type-safe YAML
+parsing are reviewed by hand.

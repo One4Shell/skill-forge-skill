@@ -70,6 +70,13 @@ By default (no `--local` flag), `init.sh`:
    - `{{YEAR}}` → current year, for the license copyright line
 3. Makes `install.sh` executable.
 
+`init.sh` rejects invalid skill names (must be lowercase-hyphenated, at most
+64 characters) and control characters/newlines in name, description, or
+owner-repo. It also verifies the templates exist before creating any target
+directory, so a broken template bundle cannot leave a partial scaffold.
+Both `init.sh` and generated `install.sh` fail clearly when an option that
+needs a value is missing one.
+
 Pass `--local` to skip steps 2–3 and get only `<dir>/.pi/skills/<name>/`
 with `SKILL.md` and the empty resource directories — appropriate when the
 skill is meant to live inside this project's Pi skills directory rather
@@ -99,7 +106,7 @@ repository boilerplate around it.
       `install.sh` with the real GitHub `owner/repo` (or pass `--owner-repo`
       to `init.sh` up front to avoid this step)
 - [ ] `SKILL.md` frontmatter and body are filled in (no leftover `TODO`s)
-- [ ] `python3 scripts/validate.py skills/<name>` passes
+- [ ] `python3 scripts/validate.py --strict skills/<name>` passes (with PyYAML installed for full YAML validation)
 - [ ] `install.sh` was actually run once against a scratch directory to
       confirm it places files correctly — don't just eyeball it
 - [ ] License in `LICENSE` matches what the user actually wants to release
@@ -112,7 +119,7 @@ repository boilerplate around it.
 ## Checklist before using a local-mode skill
 
 - [ ] `SKILL.md` frontmatter and body are filled in (no leftover `TODO`s)
-- [ ] `python3 scripts/validate.py .pi/skills/<name>` passes
+- [ ] `python3 scripts/validate.py --strict .pi/skills/<name>` passes (with PyYAML installed for full YAML validation)
 - [ ] Any bundled script is executable and works from the project root
 - [ ] The skill doesn't reference `LICENSE`/`README.md`/`install.sh`, since
       local mode doesn't create them

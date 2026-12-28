@@ -94,12 +94,7 @@ that are a little insistent, e.g.:
 
 Avoid the reverse failure too: a description so broad it triggers on
 unrelated requests. If the skill is narrow, say so explicitly ("only for
-X, not for Y").
-
-One mechanical trap: an unquoted description containing `: ` (colon+space)
-is invalid YAML — agents fail to load the skill with "mapping values are
-not allowed in this context". Always single-quote the value (escaping
-inner `'` as `''`) or use a `>-` block scalar.
+X, not for Y"). YAML quoting rules live in `frontmatter-schema.md`.
 
 ## Writing style for the body
 
@@ -115,15 +110,11 @@ inner `'` as `''`) or use a `>-` block scalar.
 
 ## Common mistakes
 
-- **Frontmatter/directory name mismatch.** `name` in the frontmatter must
-  match the containing folder's name exactly.
-- **Description that only says what, never when.** Triggering fails
-  silently — the skill just never gets picked up, with no error to debug.
 - **Dead weight in `scripts/`/`references/`.** A file nobody points to from
   the body is never read. Either reference it or delete it.
 - **One giant `SKILL.md` instead of split references.** Slows down every
   invocation, including ones that only need a fraction of the content.
 - **Hardcoding paths or environment specifics** that only hold for the
   author's machine — breaks portability across agents/OSes.
-- **No validation step before shipping.** Run `scripts/validate.py` (see
-  the main `SKILL.md`) before calling a skill done.
+- **Skipping validation.** Automated checks live in the main `SKILL.md`;
+  judgment checks live in `validation-checklist.md`.

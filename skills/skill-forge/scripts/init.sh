@@ -46,12 +46,21 @@ Default (no --local): a full installable repo at <dir>/<name>-skill/.
 EOF
 }
 
+require_value() {
+  local option="$1"
+  if [[ $# -lt 2 ]]; then
+    echo "Error: ${option} requires a value" >&2
+    usage >&2
+    exit 1
+  fi
+}
+
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --name) NAME="$2"; shift 2 ;;
-    --dir) PARENT_DIR="$2"; shift 2 ;;
-    --description) DESCRIPTION="$2"; shift 2 ;;
-    --owner-repo) OWNER_REPO="$2"; shift 2 ;;
+    --name) require_value "$@"; NAME="$2"; shift 2 ;;
+    --dir) require_value "$@"; PARENT_DIR="$2"; shift 2 ;;
+    --description) require_value "$@"; DESCRIPTION="$2"; shift 2 ;;
+    --owner-repo) require_value "$@"; OWNER_REPO="$2"; shift 2 ;;
     --local) LOCAL=1; shift ;;
     --bare) LOCAL=1; BARE=1; shift ;;
     -h|--help) usage; exit 0 ;;
@@ -65,12 +74,29 @@ if [[ -z "$NAME" ]]; then
   exit 1
 fi
 
-if [[ $BARE -eq 1 ]]; then
-  echo "Warning: --bare is deprecated; use --local (creates <dir>/.pi/skills/<name>/)." >&2
+if [[ "$NAME" =~ [[:cntrl:]] ]]; then
+  echo "Error: --name must not contain control characters or newlines" >&2
+  exit 1
+fi
+if [[ ! "$NAME" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]]; then
+  echo "Error: '$NAME' is not a valid skill name (use lowercase letters/digits separated by single hyphens)." >&2
+  exit 1
+fi
+if [[ ${#NAME} -gt 64 ]]; then
+  echo "Error: skill name must be 64 characters or fewer." >&2
+  exit 1
+fi
+if [[ "$DESCRIPTION" =~ [[:cntrl:]] ]]; then
+  echo "Error: --description must not contain control characters or newlines" >&2
+  exit 1
+fi
+if [[ "$OWNER_REPO" =~ [[:cntrl:]] ]]; then
+  echo "Error: --owner-repo must not contain control characters or newlines" >&2
+  exit 1
 fi
 
-if [[ ! "$NAME" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]]; then
-  echo "Warning: '$NAME' isn't lowercase-hyphenated; agents expect that convention." >&2
+if [[ $BARE -eq 1 ]]; then
+  echo "Warning: --bare is deprecated; use --local (creates <dir>/.pi/skills/<name>/)." >&2
 fi
 
 [[ -n "$OWNER_REPO" ]] || OWNER_REPO="<your-org>/${NAME}-skill"
@@ -82,14 +108,25 @@ YEAR="$(date +%Y)"
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")" >/dev/null 2>&1 && pwd)"
 TEMPLATE_DIR="${SCRIPT_DIR}/../assets/repo-template"
 
+sed_escape() {
+  # Escape characters that are special in a sed replacement string.
+  printf '%s' "$1" | sed 's/[\\&|]/\\&/g'
+}
+
 render_template() {
   # render_template <template-file> <out-file>
+  local escaped_name escaped_owner escaped_env escaped_year escaped_description
+  escaped_name="$(sed_escape "$NAME")"
+  escaped_owner="$(sed_escape "$OWNER_REPO")"
+  escaped_env="$(sed_escape "$ENV_PREFIX")"
+  escaped_year="$(sed_escape "$YEAR")"
+  escaped_description="$(sed_escape "$DESCRIPTION")"
   sed \
-    -e "s|{{SKILL_NAME}}|${NAME}|g" \
-    -e "s|{{OWNER_REPO}}|${OWNER_REPO}|g" \
-    -e "s|{{ENV_PREFIX}}|${ENV_PREFIX}|g" \
-    -e "s|{{YEAR}}|${YEAR}|g" \
-    -e "s|{{DESCRIPTION}}|${DESCRIPTION}|g" \
+    -e "s|{{SKILL_NAME}}|${escaped_name}|g" \
+    -e "s|{{OWNER_REPO}}|${escaped_owner}|g" \
+    -e "s|{{ENV_PREFIX}}|${escaped_env}|g" \
+    -e "s|{{YEAR}}|${escaped_year}|g" \
+    -e "s|{{DESCRIPTION}}|${escaped_description}|g" \
     "$1" > "$2"
 }
 
@@ -143,11 +180,18 @@ if [[ $LOCAL -eq 1 ]]; then
   echo
   echo "Next steps:"
   echo "  1. Fill in ${SKILL_DIR}/SKILL.md"
-  echo "  2. Validate: python3 $(dirname "$0")/validate.py ${SKILL_DIR}"
+  echo "  2. Validate: python3 ${SCRIPT_DIR}/validate.py ${SKILL_DIR}"
   exit 0
 fi
 
 # --- Default: full installable repo, mirroring llm-wiki-skill's layout ---
+for template in README.md.tmpl install.sh.tmpl LICENSE.tmpl; do
+  if [[ ! -f "${TEMPLATE_DIR}/${template}" ]]; then
+    echo "Error: missing template: ${TEMPLATE_DIR}/${template}" >&2
+    exit 1
+  fi
+done
+
 REPO_DIR="${PARENT_DIR%/}/${NAME}-skill"
 if [[ -e "$REPO_DIR" ]]; then
   echo "Error: $REPO_DIR already exists" >&2
@@ -175,4 +219,4 @@ echo
 echo "Next steps:"
 echo "  1. Fill in ${SKILL_DIR}/SKILL.md"
 echo "  2. Fix --owner-repo in README.md/install.sh if you used the default placeholder"
-echo "  3. Validate: python3 $(dirname "$0")/validate.py ${SKILL_DIR}"
+echo "  3. Validate: python3 ${SCRIPT_DIR}/validate.py ${SKILL_DIR}"

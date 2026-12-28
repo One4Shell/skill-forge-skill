@@ -28,10 +28,19 @@ Options:
 EOF
 }
 
+require_value() {
+  local option="$1"
+  if [[ $# -lt 2 ]]; then
+    echo "Error: ${option} requires a value" >&2
+    usage >&2
+    exit 1
+  fi
+}
+
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --dir) TARGET_DIR="$2"; shift 2 ;;
-    --path) INSTALL_PATH="$2"; shift 2 ;;
+    --dir) require_value "$@"; TARGET_DIR="$2"; shift 2 ;;
+    --path) require_value "$@"; INSTALL_PATH="$2"; shift 2 ;;
     --claude) INSTALL_PATH=".claude/skills/skill-forge"; shift ;;
     --force) FORCE=1; shift ;;
     -h|--help) usage; exit 0 ;;
