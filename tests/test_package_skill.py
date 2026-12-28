@@ -86,6 +86,38 @@ class TestPackageSkill(unittest.TestCase):
             ],
         )
 
+    def test_symlinks_and_secret_files_are_excluded(self):
+        skill_dir = self.make_skill()
+        outside = self.tmp / "outside.txt"
+        outside.write_text("private content", encoding="utf-8")
+        (skill_dir / "notes.txt").symlink_to(outside)
+        (skill_dir / "assets").mkdir()
+        (skill_dir / "assets" / "logo.bin").write_bytes(b"\x00")
+        (skill_dir / ".env").write_text("TOKEN=secret\n", encoding="utf-8")
+        (skill_dir / ".env.example").write_text("TOKEN=\n", encoding="utf-8")
+        (skill_dir / "key.pem").write_text("secret\n", encoding="utf-8")
+        out_path = self.tmp / "out.skill"
+
+        code, stdout, stderr = self.run_cli(
+            [str(skill_dir), "--out", str(out_path)]
+        )
+        self.assertEqual(code, 0, stderr)
+        self.assertIn("Skipping symlink", stderr)
+        self.assertIn("Skipping possible secret", stderr)
+        with zipfile.ZipFile(out_path) as zf:
+            names = sorted(zf.namelist())
+            archived = "".join(
+                zf.read(name).decode("utf-8", "ignore")
+                for name in names
+            )
+        self.assertNotIn("my-skill/notes.txt", names)
+        self.assertNotIn("my-skill/.env", names)
+        self.assertNotIn("my-skill/key.pem", names)
+        self.assertIn("my-skill/.env.example", names)
+        self.assertIn("my-skill/assets/logo.bin", names)
+        self.assertNotIn("private content", archived)
+        self.assertIn("Wrote", stdout)
+
     def test_default_output_path_is_sibling_archive(self):
         skill_dir = self.make_skill()
         code, _, stderr = self.run_cli([str(skill_dir)])

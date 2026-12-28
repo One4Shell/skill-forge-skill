@@ -40,7 +40,7 @@ Or clone and run it locally (no network access needed at install time):
 
 ```bash
 git clone https://github.com/{{OWNER_REPO}}.git
-cd {{SKILL_NAME}}
+cd {{REPO_NAME}}
 ./install.sh --dir /path/to/your/project
 ```
 
@@ -51,7 +51,9 @@ cd {{SKILL_NAME}}
 --path <path>    Custom install path, relative to --dir
                   (default: .agents/skills/{{SKILL_NAME}})
 --claude         Shorthand for --path .claude/skills/{{SKILL_NAME}}
+--ref <ref>      Branch, tag, or full ref to fetch (default: main)
 --force          Overwrite existing files (default: skip files that already exist)
+--prune          With --force, delete installed files absent from the source
 -h, --help       Show help
 ```
 
@@ -59,11 +61,14 @@ Env vars (only used in the `curl | bash` case, i.e. no local checkout):
 
 ```
 {{ENV_PREFIX}}_REPO     GitHub "owner/repo" to fetch from (default: baked into install.sh)
-{{ENV_PREFIX}}_BRANCH   Branch/ref to fetch (default: main)
+{{ENV_PREFIX}}_REF      Branch, tag, or full ref to fetch (default: main)
+{{ENV_PREFIX}}_BRANCH   Deprecated fallback for the ref
 ```
 
-Either method never overwrites existing files unless `--force` is passed, so
-it's safe to re-run.
+To pin an immutable release, use `--ref refs/tags/vX.Y.Z` (or set
+`{{ENV_PREFIX}}_REF`). Either method never overwrites existing files unless
+`--force` is passed, so it is safe to re-run. Add `--prune` with `--force`
+to remove files left over from an older version.
 
 ## What gets installed
 

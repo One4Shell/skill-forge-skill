@@ -325,6 +325,123 @@ class TestReferencesAndOrphans(ValidateTestBase):
         self.assertEqual(errors, [])
         self.assertTrue(any("scripts/use.sh exists but is never referenced" in w for w in warnings))
 
+    def test_binary_assets_cited_by_relative_path_are_not_orphans(self):
+        body = (
+            "Use `assets/logo.png` in the header and `assets/report.docx` "
+            "as the output template.\n"
+        )
+        skill_dir = self.make_skill(body=body)
+        assets = skill_dir / "assets"
+        assets.mkdir(parents=True)
+        (assets / "logo.png").write_bytes(b"\x89PNG\r\n")
+        (assets / "report.docx").write_bytes(b"PK\x03\x04")
+
+        errors, warnings = validate.validate_skill(skill_dir)
+        self.assertEqual(errors, [])
+        self.assertFalse(any("never referenced" in w for w in warnings))
+
+        body_only_basename = self.make_skill(
+            name="basename-only", body="Use `logo.png`.\n"
+        )
+        (body_only_basename / "assets").mkdir()
+        (body_only_basename / "assets" / "logo.png").write_bytes(b"PNG")
+        _, warnings = validate.validate_skill(body_only_basename)
+        self.assertTrue(any("assets/logo.png" in w for w in warnings))
+
+    def test_project_paths_are_ignored_but_skill_paths_and_links_are_checked(self):
+        body = (
+            "Edit `src/index.js` and write `out/report.md`. "
+            "See [the guide](references/missing.md) and "
+            "[external](https://example.com/x.md).\n"
+        )
+        skill_dir = self.make_skill(body=body)
+        errors, warnings = validate.validate_skill(skill_dir)
+        self.assertEqual(errors, [])
+        self.assertFalse(any("src/index.js" in w for w in warnings))
+        self.assertFalse(any("out/report.md" in w for w in warnings))
+        self.assertTrue(any("references/missing.md" in w for w in warnings))
+        self.assertFalse(any("example.com" in w for w in warnings))
+
+    def test_todo_scaffold_warns_and_strict_fails(self):
+        skill_dir = self.make_skill(
+            description="TODO: describe when to use this.",
+            body="# my-skill\n\nTODO: one sentence.\n\n## Workflow\n\nTODO: steps.\n",
+        )
+        errors, warnings = validate.validate_skill(skill_dir)
+        self.assertEqual(errors, [])
+        self.assertTrue(any("description still contains a TODO" in w for w in warnings))
+        self.assertTrue(any("body still contains TODO" in w for w in warnings))
+        code, _, _ = self.run_cli(["--strict", str(skill_dir)])
+        self.assertEqual(code, 1)
+
+    def test_invalid_utf8_is_reported_without_traceback(self):
+        skill_dir = self.tmp / "my-skill"
+        skill_dir.mkdir()
+        (skill_dir / "SKILL.md").write_bytes(b"---\nname: my-skill\n---\n\xff\xfe")
+        code, out, err = self.run_cli([str(skill_dir)])
+        self.assertEqual(code, 1)
+        self.assertIn("not valid UTF-8", out)
+        self.assertNotIn("Traceback", out + err)
+
+    @unittest.skipUnless(real_yaml is not None, "PyYAML not installed")
+    def test_optional_fields_types_and_metadata_are_checked(self):
+        validate.yaml = real_yaml
+        skill_dir = self.tmp / "my-skill"
+        self.write_skill(
+            skill_dir,
+            "name: my-skill\n"
+            "description: 'Does X. Use this when Y.'\n"
+            "license: 42\n"
+            "compatibility: 'x'\n"
+            "allowed-tools: [bash]\n"
+            "metadata:\n  tags: [git, release]\n  version: 1.2\n"
+            "unknown-field: value\n",
+            "body\n",
+        )
+        errors, warnings = validate.validate_skill(skill_dir)
+        self.assertTrue(any("'license' must be a string" in e for e in errors))
+        self.assertTrue(any("'allowed-tools' must be a string" in e for e in errors))
+        self.assertTrue(any("'metadata' must contain only string" in e for e in errors))
+        self.assertTrue(any("unknown frontmatter field 'unknown-field'" in w for w in warnings))
+
+        limits = self.tmp / "limits-skill"
+        self.write_skill(
+            limits,
+            "name: limits-skill\n"
+            "description: 'Does X. Use this when Y.'\n"
+            f"compatibility: '{'x' * 501}'\n",
+            "body\n",
+        )
+        errors, _ = validate.validate_skill(limits)
+        self.assertTrue(any("500-char Agent Skills limit" in e for e in errors))
+
+        valid = self.tmp / "valid-skill"
+        self.write_skill(
+            valid,
+            "name: valid-skill\n"
+            "description: 'Does X. Use this when Y.'\n"
+            "license: MIT\n"
+            "compatibility: python3\n"
+            "metadata:\n  version: '1.2.0'\n  tags: 'git, release'\n",
+            "body\n",
+        )
+        errors, _ = validate.validate_skill(valid)
+        self.assertEqual(errors, [])
+
+    def test_fallback_does_not_promote_metadata_keys_to_top_level(self):
+        skill_dir = self.tmp / "my-skill"
+        self.write_skill(
+            skill_dir,
+            "name: my-skill\n"
+            "description: 'Does X. Use this when Y.'\n"
+            "metadata:\n  version: '1.2.0'\n  author: acme\n",
+            "body\n",
+        )
+        errors, warnings = validate.validate_skill(skill_dir)
+        self.assertEqual(errors, [])
+        self.assertFalse(any("unknown frontmatter field" in w for w in warnings))
+        self.assertTrue(any("PyYAML not installed" in w for w in warnings))
+
 
 class TestSelfCheck(unittest.TestCase):
     def test_skill_forge_validates_without_blocking_errors(self):

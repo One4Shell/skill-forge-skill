@@ -6,18 +6,21 @@ should live:
 | Mode | Flag | Output | Use when |
 | --- | --- | --- | --- |
 | Repo (default) | none | `<dir>/<name>-skill/` with `LICENSE`, `README.md`, `install.sh`, `skills/<name>/` | The skill should be shared/published as its own GitHub repo |
-| Local | `--local` | `<dir>/.pi/skills/<name>/` with `SKILL.md` + resource dirs only | The skill only lives inside the current project |
+| Local | `--local` | `<dir>/.agents/skills/<name>/` by default, with `SKILL.md` + resource dirs only | The skill only lives inside the current project |
 
-`--bare` is a deprecated alias for `--local`: it produces the same
-`<dir>/.pi/skills/<name>/` layout and prints a deprecation warning to stderr.
+Local mode can select another destination: `--agent pi|claude|agents`
+maps to `.pi/skills/`, `.claude/skills/`, or `.agents/skills/`, while
+`--skills-dir <path>` names a skills directory explicitly (relative to
+`--dir`, or absolute). `--agent` and `--skills-dir` imply `--local` and are
+mutually exclusive. `--bare` is a deprecated Pi-specific alias for
+`--local --agent pi`: it produces `<dir>/.pi/skills/<name>/` and prints a
+deprecation warning.
 
 ## Repo mode
 
 Every skill meant to be distributed should be shaped as its own installable
 repo — not just a loose folder someone has to manually place in the right
-spot. This is the pattern used by
-[One4Shell/llm-wiki-skill](https://github.com/One4Shell/llm-wiki-skill),
-and it's what `scripts/init.sh` scaffolds by default.
+spot. That is what `scripts/init.sh` scaffolds by default.
 
 A bare skill folder (`SKILL.md` + `scripts/` + `references/`) is easy to
 write but awkward to *share*: the recipient has to know which agent-specific
@@ -65,22 +68,27 @@ By default (no `--local` flag), `init.sh`:
    - `{{OWNER_REPO}}` → the `--owner-repo` value (or a `<your-org>/...`
      placeholder if omitted — **must be fixed before publishing**)
    - `{{ENV_PREFIX}}` → an uppercased, underscored version of the name, used
-     for the `install.sh` environment variable names (e.g. `MY_SKILL_REPO`)
+     for the `install.sh` environment variable names (e.g. `MY_SKILL_REPO`).
+     Names starting with a digit get a `SKILL_` prefix so the variable is
+     always valid shell syntax.
+   - `{{REPO_NAME}}` → the basename of `--owner-repo`, used by the README's
+     `cd` command
    - `{{DESCRIPTION}}` → the `--description` value, dropped into the README
    - `{{YEAR}}` → current year, for the license copyright line
 3. Makes `install.sh` executable.
 
 `init.sh` rejects invalid skill names (must be lowercase-hyphenated, at most
-64 characters) and control characters/newlines in name, description, or
-owner-repo. It also verifies the templates exist before creating any target
-directory, so a broken template bundle cannot leave a partial scaffold.
-Both `init.sh` and generated `install.sh` fail clearly when an option that
-needs a value is missing one.
+64 characters), descriptions over 1024 characters, and control
+characters/newlines in name, description, owner-repo, or skills-dir. It also
+verifies the templates exist before creating any target directory, so a
+broken template bundle cannot leave a partial scaffold. Both `init.sh` and
+generated `install.sh` fail clearly when an option that needs a value is
+missing one.
 
-Pass `--local` to skip steps 2–3 and get only `<dir>/.pi/skills/<name>/`
-with `SKILL.md` and the empty resource directories — appropriate when the
-skill is meant to live inside this project's Pi skills directory rather
-than ship as its own repo. `--bare` still works as a deprecated alias.
+Pass `--local` to skip steps 2–3 and get only a local skill folder with
+`SKILL.md` and the empty resource directories. The default is
+`<dir>/.agents/skills/<name>/`; use `--agent` or `--skills-dir` for another
+destination.
 
 ## Local mode
 
@@ -88,17 +96,33 @@ Local mode is the lightweight path: no `LICENSE`, `README.md`, or
 `install.sh`, just the skill folder itself:
 
 ```
-<project-root>/.pi/skills/<skill-name>/
+<project-root>/.agents/skills/<skill-name>/   # default
 ├── SKILL.md
 ├── scripts/      (with .gitkeep if empty)
 ├── references/   (with .gitkeep if empty)
 └── assets/       (with .gitkeep if empty)
 ```
 
-Pi discovers skills placed under the project's `.pi/skills/` directory
-automatically, so the skill works as soon as it is validated. Choose local
-mode when the skill is project-specific, private, or the user doesn't want
-repository boilerplate around it.
+The neutral default is `.agents/skills/`. Select `.pi/skills/` with
+`--agent pi`, `.claude/skills/` with `--agent claude`, or any directory with
+`--skills-dir`. The chosen agent must discover that directory; validate the
+skill once it is in place. Choose local mode when the skill is
+project-specific, private, or the user doesn't want repository boilerplate.
+
+## Installer behavior
+
+Generated installers detect a local checkout only when the script path is
+real and readable; when run through `curl | bash` they ignore the current
+directory and always fetch the configured repository. The tarball is
+extracted with its top-level directory stripped and checked for
+`skills/<name>/SKILL.md` before copying.
+
+`--ref` selects a branch, tag, or full ref (for example `refs/tags/v1.2.0`),
+with environment fallbacks `<PREFIX>_REF` and the deprecated
+`<PREFIX>_BRANCH`; the default is `main`. `--force` overwrites files,
+`--prune --force` removes files under the installed skill directory that
+are absent from the source, and destinations that are symlinks, root, or
+home are refused.
 
 ## Checklist before publishing a generated repo
 
@@ -107,8 +131,12 @@ repository boilerplate around it.
       to `init.sh` up front to avoid this step)
 - [ ] `SKILL.md` frontmatter and body are filled in (no leftover `TODO`s)
 - [ ] `python3 scripts/validate.py --strict skills/<name>` passes (with PyYAML installed for full YAML validation)
+- [ ] `python3 scripts/validate.py --strict` reports no TODO placeholders,
+      secret files, symlinks, or undocumented bundled resources
 - [ ] `install.sh` was actually run once against a scratch directory to
       confirm it places files correctly — don't just eyeball it
+- [ ] For a release, the README or install instructions pin a tag ref and
+      the installer was tested from that tag as well as from `main`
 - [ ] License in `LICENSE` matches what the user actually wants to release
       under (default is MIT; swap `assets/repo-template/LICENSE.tmpl`
       before scaffolding if the user wants something else)
@@ -119,7 +147,10 @@ repository boilerplate around it.
 ## Checklist before using a local-mode skill
 
 - [ ] `SKILL.md` frontmatter and body are filled in (no leftover `TODO`s)
-- [ ] `python3 scripts/validate.py --strict .pi/skills/<name>` passes (with PyYAML installed for full YAML validation)
-- [ ] Any bundled script is executable and works from the project root
+- [ ] `python3 scripts/validate.py --strict <skills-dir>/<name>` passes
+      (with PyYAML installed for full YAML validation), where `<skills-dir>`
+      is the directory selected by `--local`, `--agent`, or `--skills-dir`
+- [ ] Any bundled script is executable and works from the project root;
+      paths are resolved relative to the directory containing `SKILL.md`
 - [ ] The skill doesn't reference `LICENSE`/`README.md`/`install.sh`, since
       local mode doesn't create them

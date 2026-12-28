@@ -45,10 +45,14 @@ ignored by agents and registries. Prefer `metadata` for custom information:
 
 ```yaml
 metadata:
-  version: 1.2.0
+  version: "1.2.0"
   author: your-org
-  tags: [git, release, documentation]
+  tags: "git, release, documentation"
 ```
+
+`metadata` is a mapping from string keys to string values. Quote versions
+and comma-separated values; a YAML list such as `tags: [git, release]` does
+not satisfy the specification.
 
 ## Minimal valid example
 
@@ -71,8 +75,8 @@ description: >-
 license: MIT
 compatibility: git
 metadata:
-  version: 1.2.0
-  tags: [git, release, documentation]
+  version: "1.2.0"
+  tags: "git, release, documentation"
 ---
 ```
 
@@ -86,10 +90,17 @@ errors:
 - `description` is present, a string, non-empty, and at most 1024
   characters.
 
+Optional fields are checked when present: `license`, `compatibility`, and
+`allowed-tools` must be strings, `compatibility` is limited to 500
+characters, and `metadata` must be a mapping of string keys to string
+values. Unknown top-level fields are warnings, not errors.
+
 Warnings cover heuristic checks: missing trigger phrasing (checked against
 common English, Italian, Spanish, French, and German cues), body length,
-skill-local paths mentioned in the body, and bundled files never mentioned
-from `SKILL.md`. Malformed YAML is an error when PyYAML is installed; without
-PyYAML the validator warns and uses a limited fallback parser. Pass
-`--strict` to make warnings fail. Optional fields beyond type-safe YAML
-parsing are reviewed by hand.
+`TODO` placeholders, missing bundled paths, local Markdown link targets,
+and bundled files never mentioned from `SKILL.md` by their skill-relative
+path. Generic project paths such as `src/index.js` are not checked.
+Malformed YAML is an error when PyYAML is installed; without PyYAML the
+validator warns, uses a limited fallback parser, and does not validate
+structured fields such as `metadata`. Pass `--strict` to make warnings
+fail.

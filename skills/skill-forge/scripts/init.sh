@@ -3,19 +3,20 @@
 #
 # By default this generates a full, independently-installable REPO for the
 # skill -- LICENSE, README.md, install.sh, and skills/<name>/{SKILL.md,
-# scripts/,references/,assets/} -- mirroring the layout used by
-# https://github.com/One4Shell/llm-wiki-skill, so the result is installable
-# via `npx skills add <repo-url> --skill <name>` or its own install.sh the
-# moment it's pushed to GitHub, with no restructuring needed.
+# scripts/,references/,assets/} -- so the result is installable via
+# `npx skills add <repo-url> --skill <name>` or its own install.sh the
+# moment it is pushed to GitHub, with no restructuring needed.
 #
 # Use --local to create the skill directly inside the current project at
-# <dir>/.pi/skills/<name>/ -- no LICENSE, README.md, or install.sh -- for
-# skills that live only in this project and are discovered by Pi.
-# --bare is kept as a deprecated alias for --local.
+# <dir>/.agents/skills/<name>/ by default -- no LICENSE, README.md, or
+# install.sh -- for skills that live only in a project. Select another
+# agent directory with --agent, or an explicit destination with --skills-dir.
+# --bare is kept as a deprecated Pi-specific alias for --local --agent pi.
 #
 # Usage:
 #   init.sh --name <skill-name> [--dir <parent-dir>] [--description "..."]
 #           [--owner-repo <owner>/<repo>] [--local]
+#           [--agent pi|claude|agents | --skills-dir <path>]
 set -euo pipefail
 
 NAME=""
@@ -24,6 +25,8 @@ DESCRIPTION="TODO: describe what this skill does and exactly when an agent shoul
 OWNER_REPO=""
 LOCAL=0
 BARE=0
+AGENT=""
+SKILLS_DIR=""
 
 usage() {
   cat <<'EOF'
@@ -35,14 +38,19 @@ Options:
   --description "<text>"   Initial description for the frontmatter (default: TODO placeholder)
   --owner-repo <owner/repo> GitHub "owner/repo" to bake into README.md / install.sh
                            (default: <your-org>/<name>-skill, fix it before publishing)
-  --local                  Create the skill locally at <dir>/.pi/skills/<name>/ with
-                           only SKILL.md, scripts/, references/, assets/ -- no LICENSE,
-                           README.md, or install.sh. For skills that live inside this
-                           project rather than ship as a standalone repo.
-  --bare                   Deprecated alias for --local
+  --local                  Create the skill locally with only SKILL.md, scripts/,
+                           references/, assets/ -- no LICENSE, README.md, or
+                           install.sh. Default location: <dir>/.agents/skills/<name>/.
+  --agent <name>           Local mode for pi, claude, or agents (default: agents);
+                           implies --local. Maps to .pi/skills, .claude/skills,
+                           or .agents/skills.
+  --skills-dir <path>      Local mode with an explicit skills directory, relative
+                           to --dir (or absolute); the skill is created inside it.
+                           Implies --local and excludes --agent.
+  --bare                   Deprecated Pi-specific alias for --local --agent pi
   -h, --help               Show this help
 
-Default (no --local): a full installable repo at <dir>/<name>-skill/.
+Default (no local option): a full installable repo at <dir>/<name>-skill/.
 EOF
 }
 
@@ -63,6 +71,8 @@ while [[ $# -gt 0 ]]; do
     --owner-repo) require_value "$@"; OWNER_REPO="$2"; shift 2 ;;
     --local) LOCAL=1; shift ;;
     --bare) LOCAL=1; BARE=1; shift ;;
+    --agent) require_value "$@"; AGENT="$2"; LOCAL=1; shift 2 ;;
+    --skills-dir) require_value "$@"; SKILLS_DIR="$2"; LOCAL=1; shift 2 ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown option: $1" >&2; usage; exit 1 ;;
   esac
@@ -95,12 +105,45 @@ if [[ "$OWNER_REPO" =~ [[:cntrl:]] ]]; then
   exit 1
 fi
 
+char_count() {
+  if command -v python3 >/dev/null 2>&1; then
+    python3 -c 'import sys; print(len(sys.argv[1]))' "$1"
+  else
+    printf '%s' "${#1}"
+  fi
+}
+
+if [[ $(char_count "$DESCRIPTION") -gt 1024 ]]; then
+  echo "Error: --description must be 1024 characters or fewer." >&2
+  exit 1
+fi
+
+if [[ -n "$AGENT" && -n "$SKILLS_DIR" ]]; then
+  echo "Error: --agent and --skills-dir are mutually exclusive" >&2
+  exit 1
+fi
+case "$AGENT" in
+  ""|pi|claude|agents) ;;
+  *) echo "Error: --agent must be pi, claude, or agents" >&2; exit 1 ;;
+esac
 if [[ $BARE -eq 1 ]]; then
-  echo "Warning: --bare is deprecated; use --local (creates <dir>/.pi/skills/<name>/)." >&2
+  if [[ -n "$AGENT" && "$AGENT" != "pi" ]] || [[ -n "$SKILLS_DIR" ]]; then
+    echo "Error: --bare cannot be combined with --agent or --skills-dir" >&2
+    exit 1
+  fi
+  AGENT="pi"
+  echo "Warning: --bare is deprecated; use --local --agent pi." >&2
+fi
+if [[ -n "$SKILLS_DIR" && "$SKILLS_DIR" =~ [[:cntrl:]] ]]; then
+  echo "Error: --skills-dir must not contain control characters or newlines" >&2
+  exit 1
 fi
 
 [[ -n "$OWNER_REPO" ]] || OWNER_REPO="<your-org>/${NAME}-skill"
+REPO_NAME="${OWNER_REPO##*/}"
+[[ -n "$REPO_NAME" ]] || REPO_NAME="${NAME}-skill"
 ENV_PREFIX="$(echo "$NAME" | tr '[:lower:]-' '[:upper:]_')"
+[[ "$ENV_PREFIX" =~ ^[0-9] ]] && ENV_PREFIX="SKILL_${ENV_PREFIX}"
 YEAR="$(date +%Y)"
 
 # Where this script itself lives, so it can find the bundled templates
@@ -115,15 +158,17 @@ sed_escape() {
 
 render_template() {
   # render_template <template-file> <out-file>
-  local escaped_name escaped_owner escaped_env escaped_year escaped_description
+  local escaped_name escaped_owner escaped_repo escaped_env escaped_year escaped_description
   escaped_name="$(sed_escape "$NAME")"
   escaped_owner="$(sed_escape "$OWNER_REPO")"
+  escaped_repo="$(sed_escape "$REPO_NAME")"
   escaped_env="$(sed_escape "$ENV_PREFIX")"
   escaped_year="$(sed_escape "$YEAR")"
   escaped_description="$(sed_escape "$DESCRIPTION")"
   sed \
     -e "s|{{SKILL_NAME}}|${escaped_name}|g" \
     -e "s|{{OWNER_REPO}}|${escaped_owner}|g" \
+    -e "s|{{REPO_NAME}}|${escaped_repo}|g" \
     -e "s|{{ENV_PREFIX}}|${escaped_env}|g" \
     -e "s|{{YEAR}}|${escaped_year}|g" \
     -e "s|{{DESCRIPTION}}|${escaped_description}|g" \
@@ -166,7 +211,20 @@ EOF
 }
 
 if [[ $LOCAL -eq 1 ]]; then
-  SKILL_DIR="${PARENT_DIR%/}/.pi/skills/${NAME}"
+  if [[ -n "$SKILLS_DIR" ]]; then
+    if [[ "$SKILLS_DIR" = /* ]]; then
+      SKILL_DIR="${SKILLS_DIR%/}/${NAME}"
+    else
+      SKILL_DIR="${PARENT_DIR%/}/${SKILLS_DIR%/}/${NAME}"
+    fi
+  else
+    case "${AGENT:-agents}" in
+      pi) AGENT_REL=".pi/skills" ;;
+      claude) AGENT_REL=".claude/skills" ;;
+      agents) AGENT_REL=".agents/skills" ;;
+    esac
+    SKILL_DIR="${PARENT_DIR%/}/${AGENT_REL}/${NAME}"
+  fi
   if [[ -e "$SKILL_DIR" ]]; then
     echo "Error: $SKILL_DIR already exists" >&2
     exit 1
@@ -184,7 +242,7 @@ if [[ $LOCAL -eq 1 ]]; then
   exit 0
 fi
 
-# --- Default: full installable repo, mirroring llm-wiki-skill's layout ---
+# --- Default: full installable repo ---
 for template in README.md.tmpl install.sh.tmpl LICENSE.tmpl; do
   if [[ ! -f "${TEMPLATE_DIR}/${template}" ]]; then
     echo "Error: missing template: ${TEMPLATE_DIR}/${template}" >&2

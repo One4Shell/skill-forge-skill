@@ -64,6 +64,8 @@ class TestInitScript(unittest.TestCase):
         readme = (repo_dir / "README.md").read_text(encoding="utf-8")
         self.assertIn(description, readme)
         self.assertIn("acme/my-skill-skill", readme)
+        self.assertIn("cd my-skill-skill", readme)
+        self.assertNotIn("cd my-skill\n", readme)
 
         fields, _ = validate.parse_frontmatter(
             (skill_dir / "SKILL.md").read_text(encoding="utf-8")
@@ -114,7 +116,7 @@ class TestInitScript(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
 
         project = self.tmp / "project"
-        skill_dir = project / ".pi" / "skills" / "local-skill"
+        skill_dir = project / ".agents" / "skills" / "local-skill"
         self.assertTrue((skill_dir / "SKILL.md").is_file())
         self.assertFalse((project / "local-skill-skill").exists())
         self.assertFalse((project / "README.md").exists())
@@ -128,7 +130,7 @@ class TestInitScript(unittest.TestCase):
         )
         self.assertEqual(validation.returncode, 0, validation.stdout + validation.stderr)
 
-    def test_bare_is_deprecated_alias_for_local(self):
+    def test_bare_is_deprecated_pi_alias(self):
         result = self.run_init(
             "--name", "bare-skill", "--dir", str(self.tmp), "--bare"
         )
@@ -136,6 +138,70 @@ class TestInitScript(unittest.TestCase):
         self.assertIn("--bare is deprecated", result.stderr)
         self.assertTrue(
             (self.tmp / ".pi" / "skills" / "bare-skill" / "SKILL.md").is_file()
+        )
+        self.assertFalse((self.tmp / ".agents").exists())
+
+    def test_agent_and_skills_dir_select_local_destination(self):
+        claude = self.run_init(
+            "--name", "claude-skill", "--dir", str(self.tmp), "--agent", "claude"
+        )
+        self.assertEqual(claude.returncode, 0, claude.stderr)
+        self.assertTrue(
+            (self.tmp / ".claude" / "skills" / "claude-skill" / "SKILL.md").is_file()
+        )
+
+        custom = self.run_init(
+            "--name", "custom-skill", "--dir", str(self.tmp),
+            "--skills-dir", "tools/skills"
+        )
+        self.assertEqual(custom.returncode, 0, custom.stderr)
+        self.assertTrue(
+            (self.tmp / "tools" / "skills" / "custom-skill" / "SKILL.md").is_file()
+        )
+        self.assertFalse((self.tmp / ".agents" / "skills" / "custom-skill").exists())
+
+    def test_agent_and_skills_dir_are_mutually_exclusive(self):
+        result = self.run_init(
+            "--name", "bad-local", "--dir", str(self.tmp),
+            "--agent", "pi", "--skills-dir", "custom"
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("mutually exclusive", result.stderr)
+        self.assertFalse((self.tmp / ".pi").exists())
+
+    def test_description_over_limit_is_rejected_before_writing(self):
+        result = self.run_init(
+            "--name", "long-desc", "--dir", str(self.tmp / "out"),
+            "--description", "x" * 1025
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("1024", result.stderr)
+        self.assertFalse((self.tmp / "out").exists())
+
+    def test_numeric_name_generates_runnable_installer(self):
+        result = self.run_init(
+            "--name", "3d-print", "--dir", str(self.tmp / "out"),
+            "--owner-repo", "acme/3d-print-skill"
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        repo_dir = self.tmp / "out" / "3d-print-skill"
+        installer = repo_dir / "install.sh"
+        syntax = subprocess.run(
+            ["bash", "-n", str(installer)], text=True,
+            capture_output=True, check=False
+        )
+        self.assertEqual(syntax.returncode, 0, syntax.stderr)
+        self.assertIn("SKILL_3D_PRINT_REPO", installer.read_text(encoding="utf-8"))
+
+        install_root = self.tmp / "installed"
+        install_root.mkdir()
+        installed = subprocess.run(
+            ["bash", str(installer), "--dir", str(install_root)],
+            text=True, capture_output=True, check=False
+        )
+        self.assertEqual(installed.returncode, 0, installed.stderr)
+        self.assertTrue(
+            (install_root / ".agents" / "skills" / "3d-print" / "SKILL.md").is_file()
         )
 
     def test_invalid_name_is_rejected_before_creating_files(self):

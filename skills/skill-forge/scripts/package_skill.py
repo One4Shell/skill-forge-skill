@@ -8,11 +8,13 @@ Usage:
 The skill is validated before packaging; errors block archive creation unless
 --allow-invalid is passed. The archive contains the skill's directory tree
 (SKILL.md plus scripts/, references/, assets/), rooted at the skill's own
-folder name. Junk files (caches, VCS data, OS metadata) are excluded.
+folder name. Junk files (caches, VCS data, OS metadata), symlinks, and likely
+secret files are excluded; skipped entries are reported on stderr.
 """
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import importlib.util
 import os
 import sys
@@ -23,6 +25,18 @@ from pathlib import Path
 SKIP_DIRS = {".git", "__pycache__", ".pytest_cache"}
 SKIP_NAMES = {".gitkeep", ".DS_Store"}
 SKIP_SUFFIXES = {".pyc", ".pyo"}
+SECRET_PATTERNS = (".env", ".env.*", "*.pem", "*.key", "id_rsa*")
+SECRET_EXAMPLES = {".env.example", ".env.sample", ".env.template"}
+
+
+def _is_secret(name: str) -> bool:
+    lowered = name.lower()
+    if lowered in SECRET_EXAMPLES:
+        return False
+    return any(
+        fnmatch.fnmatch(lowered, pattern)
+        for pattern in SECRET_PATTERNS
+    )
 
 
 def _load_validator():
@@ -92,15 +106,37 @@ def main(argv: list[str] | None = None) -> int:
         return _error(f"output already exists (pass --force to overwrite): {out_path}")
 
     entries: list[tuple[Path, str]] = []
-    for f in sorted(skill_dir.rglob("*")):
-        rel = f.relative_to(skill_dir)
-        if any(part in SKIP_DIRS for part in rel.parts):
-            continue
-        if f.is_dir():
-            continue
-        if f.name in SKIP_NAMES or f.suffix in SKIP_SUFFIXES:
-            continue
-        entries.append((f, (Path(skill_dir.name) / rel).as_posix()))
+    for dirpath, dirnames, filenames in os.walk(skill_dir, followlinks=False):
+        current = Path(dirpath)
+        kept_dirs: list[str] = []
+        for dirname in sorted(dirnames):
+            directory = current / dirname
+            rel = directory.relative_to(skill_dir).as_posix()
+            if dirname in SKIP_DIRS:
+                continue
+            if directory.is_symlink():
+                print(f"Skipping symlink directory: {rel}", file=sys.stderr)
+                continue
+            kept_dirs.append(dirname)
+        dirnames[:] = kept_dirs
+
+        for filename in sorted(filenames):
+            f = current / filename
+            rel = f.relative_to(skill_dir)
+            if any(part in SKIP_DIRS for part in rel.parts):
+                continue
+            if f.is_symlink():
+                print(f"Skipping symlink: {rel.as_posix()}", file=sys.stderr)
+                continue
+            if filename in SKIP_NAMES or f.suffix in SKIP_SUFFIXES:
+                continue
+            if _is_secret(filename):
+                print(
+                    f"Skipping possible secret: {rel.as_posix()}",
+                    file=sys.stderr,
+                )
+                continue
+            entries.append((f, (Path(skill_dir.name) / rel).as_posix()))
 
     tmp_path: Path | None = None
     try:

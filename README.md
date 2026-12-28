@@ -2,14 +2,13 @@
 
 Installs the **skill-forge** agent skill into any project: `SKILL.md`,
 the reference documents in `references/` (authoring guide, frontmatter
-schema, validation checklist, examples), and `scripts/init.sh` to generate
-the skeleton of a new skill in seconds.
+schema, validation checklist, review and testing guide, examples), and
+`scripts/init.sh` to generate the skeleton of a new skill in seconds.
 
 The skill teaches your coding agent (Claude Code, OpenCode, Codex, Cursor,
-and 70+ others) to **design, write, validate, and package complete skills**
-for AI agents — following the [Agent Skills specification](https://agentskills.io)
-and the conventions used by Anthropic for Claude — instead of producing an
-improvised, inconsistent `SKILL.md` each time. See
+and 70+ others) to **design, review, test, validate, and package complete
+skills** for AI agents — following the [Agent Skills specification](https://agentskills.io)
+— instead of producing an improvised, inconsistent `SKILL.md` each time. See
 `skills/skill-forge/SKILL.md` for the complete workflow.
 
 ## Installation (recommended)
@@ -38,6 +37,13 @@ included in this repository:
 curl -fsSL https://raw.githubusercontent.com/One4Shell/skill-forge-skill/main/install.sh | bash
 ```
 
+For a reproducible install, pin a release tag:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/One4Shell/skill-forge-skill/main/install.sh \
+  | bash -s -- --ref refs/tags/v1.1.0
+```
+
 To pass options through the pipe, use `bash -s --`:
 
 ```bash
@@ -60,7 +66,9 @@ cd skill-forge-skill
 --path <path>    Custom install path, relative to --dir
                   (default: .agents/skills/skill-forge)
 --claude         Shorthand for --path .claude/skills/skill-forge
+--ref <ref>      Branch, tag, or full ref to fetch (default: main)
 --force          Overwrite existing files (default: skip files that already exist)
+--prune          With --force, delete installed files absent from the source
 -h, --help       Show help
 ```
 
@@ -69,11 +77,16 @@ local checkout):
 
 ```
 SKILL_FORGE_REPO     GitHub "owner/repo" to fetch from (default built into install.sh)
-SKILL_FORGE_BRANCH   Branch/ref to fetch (default: main)
+SKILL_FORGE_REF      Branch, tag, or full ref to fetch (default: main)
+SKILL_FORGE_BRANCH   Deprecated fallback for the ref
 ```
 
+When run through a pipe, the installer ignores any local `skills/` directory
+in the current working directory and downloads the configured repository.
 Both methods never overwrite existing files unless `--force` is passed, so
-they are safe to re-run.
+they are safe to re-run. Add `--prune` with `--force` to remove files left
+over from an older version; the installer refuses symlink destinations,
+root, and the home directory.
 
 ## What gets installed
 
@@ -81,15 +94,16 @@ they are safe to re-run.
 skills/skill-forge/                 # repository layout — also discoverable as .agents/skills/skill-forge
 ├── SKILL.md                        # entry point the agent reads
 ├── scripts/
-│   ├── init.sh                     # generates a complete installable repo for a new skill (default), or a local .pi/skills/<name>/ with --local
-│   ├── validate.py                 # enforces Agent Skills spec fields and warns on structure/reference issues
-│   └── package_skill.py            # validates and packages a skill into a distributable .skill/.zip archive
+│   ├── init.sh                     # scaffolds a repo skill, or a local skill (default .agents/skills/<name>/) with --local
+│   ├── validate.py                 # enforces spec fields and warns on structure, paths, TODOs, and references
+│   └── package_skill.py            # validates and packages a skill, excluding symlinks and likely secrets
 ├── references/
-│   ├── authoring-guide.md          # how to write an effective SKILL.md (progressive disclosure, etc.)
-│   ├── frontmatter-schema.md       # YAML frontmatter schema and fields
-│   ├── validation-checklist.md     # pre-release review checklist
+│   ├── authoring-guide.md          # progressive disclosure, writing, security
+│   ├── frontmatter-schema.md       # YAML frontmatter schema and field rules
+│   ├── validation-checklist.md     # manual review, security, testing, and pre-release checklist
+│   ├── review-and-testing.md       # reviewing existing skills, behavioral tests, trigger cases
 │   ├── examples.md                 # three example skills of increasing complexity
-│   └── repo-layout.md              # the installable-repo pattern (LICENSE + README + install.sh + skills/<name>/)
+│   └── repo-layout.md              # repo/local layout, installers, and pre-publish checks
 └── assets/repo-template/
     ├── README.md.tmpl               # template used by init.sh to generate the new skill's README
     ├── install.sh.tmpl              # template used by init.sh to generate the new skill's installer
@@ -120,9 +134,9 @@ names are rejected before anything is created. The result
 GitHub, both via `npx skills add <url> --skill my-skill` and via its own
 `install.sh` — no subsequent restructuring is required.
 
-### Mode 2 — project-local skill (`.pi/skills/`)
+### Mode 2 — project-local skill (`.agents/skills/` by default)
 
-Generates only `.pi/skills/<name>/` (with `SKILL.md`, `scripts/`,
+Generates only a local skill folder (with `SKILL.md`, `scripts/`,
 `references/`, `assets/`), without `LICENSE`, `README.md`, or `install.sh`:
 
 ```bash
@@ -133,9 +147,11 @@ bash .agents/skills/skill-forge/scripts/init.sh \
   --description "What it does and when to use it"
 ```
 
-The result (`./.pi/skills/my-skill/`) is discovered automatically by Pi in
-the current project. `--bare` remains accepted as a deprecated alias for
-`--local`.
+The result (`./.agents/skills/my-skill/`) is ready for agents that discover
+`.agents/skills/`. Use `--agent pi` for `.pi/skills/`, `--agent claude`
+for `.claude/skills/`, or `--skills-dir <path>` for an explicit directory;
+these options imply `--local` and cannot be combined with each other.
+`--bare` remains a deprecated Pi-specific alias for `--local --agent pi`.
 
 Your agent will use the `SKILL.md` from there to guide you through the
 requirements interview, authoring, automated validation, and — in repo
@@ -144,17 +160,23 @@ mode — the final publication step.
 ## Validation and packaging behavior
 
 `validate.py` treats Agent Skills specification violations as blocking
-errors: missing/mismatched/invalid `name` (including over 64 characters) and
-missing/empty `description` (including over 1024 characters). Malformed YAML
-is an error when PyYAML is available. Trigger phrasing, body length,
-skill-local paths, and orphaned bundled files are warnings; use `--strict`
-to make warnings blocking.
+errors: missing/mismatched/invalid `name`, missing/empty `description`,
+malformed YAML, wrong types for `license`, `compatibility`, `metadata`, or
+`allowed-tools`, and `compatibility` over 500 characters or `description`
+over 1024. `metadata` must map strings to strings. Unknown top-level fields,
+trigger phrasing, body length, `TODO` placeholders, missing bundled paths,
+local Markdown links, and orphaned bundled files are warnings; use
+`--strict` to make warnings blocking. Project paths such as `src/index.js`
+are ignored, and binary assets are matched by their skill-relative path.
+Malformed YAML is an error when PyYAML is available; without it the
+validator warns and skips structured-field checks.
 
 `package_skill.py` validates the skill before writing the archive and
 refuses skills with blocking errors unless `--allow-invalid` is passed. It
-excludes `.git`, caches, `.DS_Store`, `.gitkeep`, `.pyc`, and `.pyo`, refuses
-an output path inside the skill directory, and only overwrites an existing
-archive when `--force` is passed:
+excludes `.git`, caches, `.DS_Store`, `.gitkeep`, `.pyc`, and `.pyo`, skips
+symlinks and likely secrets (`.env`, `.env.*` except examples, `.pem`,
+`.key`, `id_rsa*`) with warnings, refuses an output path inside the skill
+directory, and only overwrites an existing archive when `--force` is passed:
 
 ```bash
 python3 .agents/skills/skill-forge/scripts/package_skill.py path/to/my-skill
@@ -162,7 +184,7 @@ python3 .agents/skills/skill-forge/scripts/package_skill.py path/to/my-skill
 
 ## Development
 
-Run the local test suite (Python standard library only):
+Run the local test suite (Python standard library and optional PyYAML):
 
 ```bash
 python3 -m unittest discover -s tests -v
@@ -175,9 +197,14 @@ python3 skills/skill-forge/scripts/validate.py --strict skills/skill-forge
 ```
 
 Full YAML validation requires PyYAML; without it, the validator emits an
-explicit warning and uses its fallback parser. The test suite covers the
-validator, `init.sh` end-to-end, `package_skill.py`, and a self-check of
-this skill.
+explicit warning and uses its fallback parser. CI runs the suite with and
+without PyYAML, self-checks `--strict`, runs `shellcheck`, and checks the
+reference `skills-ref` validator. Trigger cases for skill-forge itself live
+in `evals/skill-forge-trigger.md` and are run manually in fresh agent
+sessions. The root `install.sh` is a rendered copy of `install.sh.tmpl`:
+regenerate it with `python3 tools/render_installer.py` when the template
+changes. See `CHANGELOG.md` for versions and release notes; release tags
+follow `vX.Y.Z`.
 
 ## License
 

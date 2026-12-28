@@ -13,7 +13,16 @@ list by hand. These are judgment calls a linter cannot reliably make.
 - [ ] The skill does not trigger for one-off domain questions or unrelated
       code edits
 
-## Body and behavior
+## Review and body behavior
+
+- [ ] For an existing skill, every file was read before any edit and findings
+      were reported with severity and evidence
+- [ ] The original name and directory were preserved unless a rename was
+      requested
+- [ ] The workflow covers the full promise in the description, including
+      review, testing, and iteration when those are advertised
+- [ ] Bundled paths are relative to the directory containing `SKILL.md`, and
+      examples work from the user's project root
 
 - [ ] Instructions are imperative and ordered, not descriptive prose
 - [ ] Environment assumptions (installed tools, expected layout) are stated
@@ -33,12 +42,25 @@ list by hand. These are judgment calls a linter cannot reliably make.
       unambiguous
 - [ ] Reference files over roughly 300 lines have a table of contents
 
+## Security
+
+- [ ] No secrets, tokens, credentials, private keys, or personal machine
+      paths are present in the skill or its assets
+- [ ] No script downloads and executes code without telling the user
+- [ ] Behavior matches the description; destructive, privileged, or
+      data-collecting actions are explicit and confirmed
+- [ ] Third-party scripts were read before execution
+
 ## Testing
 
 - [ ] Draft 2-3 realistic prompts covering different phrasings of the
       intended trigger
+- [ ] Run each prompt with and without the skill in a fresh context when
+      available, and compare with the user's definition of good
+- [ ] Build positive, negative, and near-miss trigger cases, not only
+      keyword matches
 - [ ] Walk through the instructions against at least one prompt end to end
-      and compare the result with what the user called "good"
+      if empirical runs are unavailable, and state that limitation
 - [ ] For subjective output, confirm style expectations with the user
       instead of assuming your judgment matches theirs
 - [ ] For objectively verifiable output, define concrete acceptance

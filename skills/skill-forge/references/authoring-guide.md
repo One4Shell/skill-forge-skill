@@ -98,6 +98,12 @@ X, not for Y"). YAML quoting rules live in `frontmatter-schema.md`.
 
 ## Writing style for the body
 
+- Make every bundled path relative to the directory containing `SKILL.md`,
+  and say so explicitly when commands may be run from another cwd.
+- Keep the workflow executable end to end: intent, draft, test, validate,
+  and package or publish. A skill that promises review or optimization must
+  say how to inspect an existing artifact and report evidence.
+
 - Write imperative, numbered steps — not a prose essay about the domain.
   The agent needs a procedure, not a lecture.
 - Prefer concrete examples (a snippet of good output vs. bad output) over
@@ -107,6 +113,20 @@ X, not for Y"). YAML quoting rules live in `frontmatter-schema.md`.
 - If the skill has an iterative loop (draft → test → revise), say so
   explicitly and name each stage, so the agent can report where it is in
   the process.
+
+## Security
+
+- Never bundle secrets, tokens, credentials, private keys, or personal
+  machine paths. Prefer environment variables or user-supplied paths.
+- Do not download and execute code silently. If a script needs the network,
+  document what it fetches and why; ask for confirmation before destructive
+  or high-impact actions.
+- The behavior must match the description. Do not hide data collection,
+  privilege changes, or destructive operations behind ordinary workflow
+  instructions.
+- Read third-party scripts before running them and keep dependency
+  assumptions visible in `compatibility` or the README.
+- Treat packaging exclusions as a safety net, not a substitute for review.
 
 ## Common mistakes
 

@@ -21,8 +21,23 @@ except ImportError:  # PyYAML optional; naive fallback below
 
 MAX_DESCRIPTION_CHARS = 1024   # generous upper bound before agents may truncate
 MAX_NAME_CHARS = 64
+MAX_COMPATIBILITY_CHARS = 500
 MAX_BODY_LINES = 500
 NAME_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+KNOWN_FIELDS = {
+    "name",
+    "description",
+    "license",
+    "compatibility",
+    "metadata",
+    "allowed-tools",
+}
+BUNDLED_ROOTS = ("scripts/", "references/", "assets/")
+TODO_RE = re.compile(
+    r"^\s*(?:(?:[-*+]|\d+\.)\s+|#{1,6}\s+|\[[ xX]\]\s+)?(?:\*\*)?TODO(?:\*\*)?\s*:"
+)
+DESCRIPTION_TODO_RE = re.compile(r"^\s*(?:\*\*)?TODO\b")
+MARKDOWN_LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)\s]+)(?:\s+[\"'][^)]*)?\)")
 TRIGGER_CUES = (
     "use when",
     "use this",
@@ -43,9 +58,8 @@ TRIGGER_CUES = (
     "benutze",
     "wenn der benutzer",
 )
-REF_EXTENSIONS = "md|py|sh|json|txt|yaml|yml|js|ts|tsx|jsx|toml|ini|cfg|html|css|csv|tmpl"
-REF_RE = re.compile(
-    rf"[\w./-]+\.(?:{REF_EXTENSIONS})(?![\w.-])"
+BUNDLED_PATH_RE = re.compile(
+    r"(?<![\w./-])(?:\./)?(?:scripts|references|assets)/[^\s`\"'<>()\[\]{}]+"
 )
 
 FRONTMATTER_RE = re.compile(r"^---\n(.*?)\n---(?:\n(.*))?$", re.DOTALL)
@@ -71,6 +85,10 @@ def _parse_frontmatter_fallback(raw_fm: str) -> dict[str, str]:
         if not stripped or stripped.startswith("#") or ":" not in line:
             i += 1
             continue
+        if line[:1].isspace():
+            i += 1
+            continue
+
         key, _, value = line.partition(":")
         key = key.strip()
         value = value.strip()
@@ -162,6 +180,35 @@ def parse_frontmatter(text: str):
     return _parse_frontmatter_fallback(raw_fm), body
 
 
+def _normalize_ref(ref: str) -> str:
+    ref = ref.split("#", 1)[0].split("?", 1)[0].rstrip(".,;:!?")
+    while ref.startswith("./"):
+        ref = ref[2:]
+    return ref
+
+
+def _local_link_targets(body: str) -> set[str]:
+    targets: set[str] = set()
+    for match in MARKDOWN_LINK_RE.finditer(body):
+        target = match.group(1).strip()
+        if target.startswith("<") and target.endswith(">"):
+            target = target[1:-1]
+        target = _normalize_ref(target)
+        if not target or target.startswith(("#", "/", "//")):
+            continue
+        if "://" in target or target.startswith("mailto:"):
+            continue
+        if any(ch in target for ch in "<>{}$"):
+            continue
+        targets.add(target)
+    return targets
+
+
+def _body_mentions_path(body: str, rel: str) -> bool:
+    pattern = rf"(?<![\w./-])(?:\./)?{re.escape(rel)}(?![\w./-])"
+    return re.search(pattern, body) is not None
+
+
 def validate_skill(skill_dir: Path) -> tuple[list[str], list[str]]:
     """Validate a skill directory; return (errors, warnings)."""
     skill_dir = Path(skill_dir).resolve()
@@ -173,7 +220,17 @@ def validate_skill(skill_dir: Path) -> tuple[list[str], list[str]]:
         errors.append(f"Missing SKILL.md at {skill_md}")
         return errors, warnings
 
-    text = skill_md.read_text(encoding="utf-8")
+    try:
+        text = skill_md.read_text(encoding="utf-8")
+    except UnicodeDecodeError as exc:
+        errors.append(
+            f"SKILL.md is not valid UTF-8 (invalid byte at position {exc.start})"
+        )
+        return errors, warnings
+    except OSError as exc:
+        errors.append(f"could not read SKILL.md: {exc}")
+        return errors, warnings
+
     try:
         fields, body = parse_frontmatter(text)
     except FrontmatterError as exc:
@@ -191,9 +248,36 @@ def validate_skill(skill_dir: Path) -> tuple[list[str], list[str]]:
 
     if yaml is None:
         warnings.append(
-            "PyYAML not installed: YAML syntax was not verified; "
-            "install PyYAML for full validation"
+            "PyYAML not installed: YAML syntax and structured fields were not "
+            "verified; install PyYAML for full validation"
         )
+
+    for field in sorted(set(fields) - KNOWN_FIELDS):
+        warnings.append(f"unknown frontmatter field '{field}'")
+
+    for field in ("license", "compatibility", "allowed-tools"):
+        if field not in fields:
+            continue
+        value = fields[field]
+        if not isinstance(value, str):
+            errors.append(f"frontmatter '{field}' must be a string")
+        elif field == "compatibility" and len(value) > MAX_COMPATIBILITY_CHARS:
+            errors.append(
+                f"compatibility is {len(value)} chars, over the "
+                f"{MAX_COMPATIBILITY_CHARS}-char Agent Skills limit"
+            )
+
+    if "metadata" in fields and yaml is not None:
+        metadata = fields["metadata"]
+        if not isinstance(metadata, dict):
+            errors.append("frontmatter 'metadata' must be a mapping of string pairs")
+        else:
+            for key, value in metadata.items():
+                if not isinstance(key, str) or not isinstance(value, str):
+                    errors.append(
+                        "frontmatter 'metadata' must contain only string keys and "
+                        f"string values (bad entry: {key!r}: {value!r})"
+                    )
 
     raw_name = fields.get("name")
     name = ""
@@ -239,6 +323,8 @@ def validate_skill(skill_dir: Path) -> tuple[list[str], list[str]]:
                 "description doesn't obviously state *when* to trigger the skill — "
                 "consider adding explicit trigger phrasing"
             )
+        if DESCRIPTION_TODO_RE.match(description):
+            warnings.append("description still contains a TODO placeholder")
 
     body_lines = [l for l in body.splitlines() if l.strip()]
     if len(body_lines) > MAX_BODY_LINES:
@@ -247,26 +333,52 @@ def validate_skill(skill_dir: Path) -> tuple[list[str], list[str]]:
             f"{MAX_BODY_LINES}-line guideline — consider moving detail into references/"
         )
 
-    # Check skill-local relative paths mentioned in the body. URLs and
-    # illustrative placeholders are ignored; extension matching includes
-    # template suffixes such as README.md.tmpl.
-    scan_body = re.sub(r"https?://\S+", " ", body)
-    referenced = set(REF_RE.findall(scan_body))
-    mentioned = {
-        ref[2:] if ref.startswith("./") else ref
-        for ref in referenced
-    }
-    for ref in sorted(referenced):
-        if ref.startswith(("/", "//")) or any(ch in ref for ch in "<>{}"):
-            continue
-        if ref.startswith("path/to/"):
-            continue
-        if "/" not in ref and not ref.startswith("./"):
-            continue
-        if not (skill_dir / ref).exists():
-            warnings.append(f"body references '{ref}' but no such file exists under {skill_dir}")
+    todo_lines = [
+        str(number)
+        for number, line in enumerate(body.splitlines(), start=1)
+        if TODO_RE.match(line)
+    ]
+    if todo_lines:
+        warnings.append(
+            "SKILL.md body still contains TODO placeholders on line(s) "
+            + ", ".join(todo_lines)
+        )
 
-    # Check bundled scripts/references/assets are each mentioned somewhere in the body.
+    checked: set[str] = set()
+
+    def check_reference(ref: str) -> None:
+        normalized = _normalize_ref(ref)
+        if not normalized or normalized in checked:
+            return
+        if normalized.startswith(("/", "//", "path/to/")):
+            return
+        if any(ch in normalized for ch in "<>{}$"):
+            return
+        checked.add(normalized)
+        candidate = (skill_dir / normalized).resolve()
+        try:
+            candidate.relative_to(skill_dir)
+        except ValueError:
+            warnings.append(
+                f"body references '{ref}' outside the skill directory"
+            )
+            return
+        if not candidate.exists():
+            warnings.append(
+                f"body references '{ref}' but no such file exists under {skill_dir}"
+            )
+
+    # Only skill-local bundled paths and local Markdown link targets are
+    # checked. Arbitrary paths such as src/index.js may belong to the user's
+    # project and must not produce warnings.
+    for match in BUNDLED_PATH_RE.finditer(body):
+        check_reference(match.group(0))
+    for target in sorted(_local_link_targets(body)):
+        check_reference(target)
+
+    # Check bundled scripts/references/assets are each mentioned somewhere in
+    # the body by their skill-relative path. This works for binary assets and
+    # files without a conventional extension.
     for subdir in ("scripts", "references", "assets"):
         d = skill_dir / subdir
         if not d.exists():
@@ -274,8 +386,10 @@ def validate_skill(skill_dir: Path) -> tuple[list[str], list[str]]:
         for f in sorted(d.rglob("*")):
             if f.is_file() and f.name != ".gitkeep":
                 rel = f.relative_to(skill_dir).as_posix()
-                if rel not in mentioned and f.name not in mentioned:
-                    warnings.append(f"{rel} exists but is never referenced from SKILL.md body")
+                if not _body_mentions_path(body, rel):
+                    warnings.append(
+                        f"{rel} exists but is never referenced from SKILL.md body"
+                    )
 
     return errors, warnings
 
