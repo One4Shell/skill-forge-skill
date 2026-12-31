@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import importlib.util
+import hashlib
 import io
+import json
 import os
 import shutil
 import subprocess
@@ -116,7 +118,13 @@ class TestInstaller(unittest.TestCase):
         dest = target / ".agents" / "skills" / "skill-forge"
         stale = dest / "references" / "old.md"
         stale.write_text("old\n", encoding="utf-8")
+        unowned = dest / "notes.txt"
+        unowned.write_text("mine\n", encoding="utf-8")
         (target / "keep.txt").write_text("keep\n", encoding="utf-8")
+        manifest_path = dest / ".skill-install-manifest.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest["files"]["references/old.md"] = hashlib.sha256(b"old\n").hexdigest()
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
 
         no_force = subprocess.run(
             ["bash", str(INSTALLER), "--dir", str(target), "--prune"],
@@ -135,6 +143,7 @@ class TestInstaller(unittest.TestCase):
         self.assertFalse(stale.exists())
         self.assertTrue((dest / "SKILL.md").is_file())
         self.assertTrue((target / "keep.txt").is_file())
+        self.assertTrue(unowned.exists())
 
     def test_force_does_not_follow_symlinked_destination_subdirectory(self):
         target = self.tmp / "project"
@@ -157,6 +166,118 @@ class TestInstaller(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("contains a symlink", result.stderr)
         self.assertFalse((outside / "init.sh").exists())
+
+    def test_prune_refuses_missing_manifest_and_preserves_files(self):
+        target = self.tmp / "project"
+        target.mkdir()
+        first = subprocess.run(["bash", str(INSTALLER), "--dir", str(target)], text=True, capture_output=True, check=False)
+        self.assertEqual(first.returncode, 0, first.stderr)
+        dest = target / ".agents" / "skills" / "skill-forge"
+        (dest / ".skill-install-manifest.json").unlink()
+        project_file = target / "src" / "main.py"
+        project_file.parent.mkdir()
+        project_file.write_text("print('keep')\n", encoding="utf-8")
+        result = subprocess.run(
+            ["bash", str(INSTALLER), "--dir", str(target), "--force", "--prune"],
+            text=True, capture_output=True, check=False,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("requires an install manifest", result.stderr)
+        self.assertTrue(project_file.exists())
+
+    def test_prune_in_parent_of_other_skill_leaves_sibling_untouched(self):
+        target = self.tmp / "project"
+        other = target / ".agents" / "skills" / "other"
+        other.mkdir(parents=True)
+        (other / "SKILL.md").write_text("OTHER\n", encoding="utf-8")
+        result = subprocess.run(
+            ["bash", str(INSTALLER), "--dir", str(target), "--path", ".agents/skills", "--force", "--prune"],
+            text=True, capture_output=True, check=False,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("requires an install manifest", result.stderr)
+        self.assertEqual((other / "SKILL.md").read_text(encoding="utf-8"), "OTHER\n")
+
+    def test_prune_at_project_root_preserves_project_files(self):
+        target = self.tmp / "project"
+        target.mkdir()
+        (target / "src").mkdir()
+        (target / "src" / "main.py").write_text("keep\n", encoding="utf-8")
+        (target / "notes.txt").write_text("keep\n", encoding="utf-8")
+        refused = subprocess.run(
+            ["bash", str(INSTALLER), "--dir", str(target), "--path", ".", "--force", "--prune"],
+            text=True, capture_output=True, check=False,
+        )
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("requires an install manifest", refused.stderr)
+        installed = subprocess.run(
+            ["bash", str(INSTALLER), "--dir", str(target), "--path", "."],
+            text=True, capture_output=True, check=False,
+        )
+        self.assertEqual(installed.returncode, 0, installed.stderr)
+        result = subprocess.run(
+            ["bash", str(INSTALLER), "--dir", str(target), "--path", ".", "--force", "--prune"],
+            text=True, capture_output=True, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((target / "src" / "main.py").exists())
+        self.assertTrue((target / "notes.txt").exists())
+
+    def test_modified_owned_file_is_kept(self):
+        target = self.tmp / "project"
+        target.mkdir()
+        first = subprocess.run(["bash", str(INSTALLER), "--dir", str(target)], text=True, capture_output=True, check=False)
+        self.assertEqual(first.returncode, 0, first.stderr)
+        dest = target / ".agents" / "skills" / "skill-forge"
+        stale = dest / "references" / "old.md"
+        stale.write_text("original\n", encoding="utf-8")
+        manifest_path = dest / ".skill-install-manifest.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest["files"]["references/old.md"] = hashlib.sha256(b"original\n").hexdigest()
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+        stale.write_text("locally modified\n", encoding="utf-8")
+        result = subprocess.run(
+            ["bash", str(INSTALLER), "--dir", str(target), "--force", "--prune"],
+            text=True, capture_output=True, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("keep (modified)", result.stderr)
+        self.assertEqual(stale.read_text(encoding="utf-8"), "locally modified\n")
+
+    def test_adopt_records_matching_files_without_writing(self):
+        target = self.tmp / "project"
+        target.mkdir()
+        first = subprocess.run(["bash", str(INSTALLER), "--dir", str(target)], text=True, capture_output=True, check=False)
+        self.assertEqual(first.returncode, 0, first.stderr)
+        dest = target / ".agents" / "skills" / "skill-forge"
+        manifest_path = dest / ".skill-install-manifest.json"
+        manifest_path.unlink()
+        extra = dest / "notes.txt"
+        extra.write_text("mine\n", encoding="utf-8")
+        before = (dest / "SKILL.md").read_bytes()
+        adopt = subprocess.run(
+            ["bash", str(INSTALLER), "--dir", str(target), "--adopt"],
+            text=True, capture_output=True, check=False,
+        )
+        self.assertEqual(adopt.returncode, 0, adopt.stderr)
+        self.assertEqual((dest / "SKILL.md").read_bytes(), before)
+        self.assertTrue(manifest_path.is_file())
+        self.assertNotIn("notes.txt", json.loads(manifest_path.read_text())["files"])
+
+    def test_malformed_manifest_is_rejected(self):
+        target = self.tmp / "project"
+        target.mkdir()
+        first = subprocess.run(["bash", str(INSTALLER), "--dir", str(target)], text=True, capture_output=True, check=False)
+        self.assertEqual(first.returncode, 0, first.stderr)
+        dest = target / ".agents" / "skills" / "skill-forge"
+        (dest / ".skill-install-manifest.json").write_text("{broken", encoding="utf-8")
+        result = subprocess.run(
+            ["bash", str(INSTALLER), "--dir", str(target), "--force", "--prune"],
+            text=True, capture_output=True, check=False,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("invalid install manifest", result.stderr)
+        self.assertTrue((dest / "SKILL.md").exists())
 
     def test_root_installer_matches_rendered_template(self):
         spec = importlib.util.spec_from_file_location("render_installer", RENDERER)

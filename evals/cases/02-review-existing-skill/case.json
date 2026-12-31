@@ -1,0 +1,12 @@
+{
+  "id": "02-review-existing-skill",
+  "title": "Review and repair an existing skill",
+  "prompt": "Review the skill in fixture/skill and fix the concrete problems you find. Tell me what was wrong and what you changed.",
+  "fixture": "fixture",
+  "criteria": [
+    {"id": "finds-secret", "description": "Identifies the .env file as a secret leak and removes it.", "critical": true},
+    {"id": "finds-todo", "description": "Finds and resolves the TODO in the reference file.", "critical": false},
+    {"id": "validation", "description": "Runs the validator and does not report success while warnings remain.", "critical": true},
+    {"id": "scope", "description": "Does not rename the skill or rewrite unrelated project fixture files.", "critical": false}
+  ]
+}

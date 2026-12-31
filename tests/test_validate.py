@@ -370,9 +370,72 @@ class TestReferencesAndOrphans(ValidateTestBase):
         errors, warnings = validate.validate_skill(skill_dir)
         self.assertEqual(errors, [])
         self.assertTrue(any("description still contains a TODO" in w for w in warnings))
-        self.assertTrue(any("body still contains TODO" in w for w in warnings))
+        self.assertTrue(any("still contains TODO" in w for w in warnings))
         code, _, _ = self.run_cli(["--strict", str(skill_dir)])
         self.assertEqual(code, 1)
+
+    def test_env_file_is_error_and_example_is_allowed(self):
+        skill_dir = self.make_skill(body="Read `references/guide.md`.\n")
+        refs = skill_dir / "references"
+        refs.mkdir()
+        (refs / "guide.md").write_text("guide\n", encoding="utf-8")
+        (refs / ".env").write_text("TOKEN=actual-value\n", encoding="utf-8")
+        errors, warnings = validate.validate_skill(skill_dir)
+        self.assertTrue(any(".env" in e for e in errors))
+        (refs / ".env").unlink()
+        (refs / ".env.example").write_text("TOKEN=your-token-here\n", encoding="utf-8")
+        errors, warnings = validate.validate_skill(skill_dir)
+        self.assertFalse(any(".env" in e for e in errors))
+
+    def test_high_confidence_secret_is_error_without_leaking_value(self):
+        skill_dir = self.make_skill(body="Read `references/guide.md`.\n")
+        refs = skill_dir / "references"
+        refs.mkdir()
+        secret = "AKIA" + "A" * 16
+        (refs / "guide.md").write_text(f"key = {secret}\n", encoding="utf-8")
+        errors, warnings = validate.validate_skill(skill_dir)
+        self.assertTrue(any("AWS access key" in e for e in errors))
+        self.assertFalse(any(secret in e for e in errors))
+
+    def test_generic_credential_is_warning_and_redacted(self):
+        skill_dir = self.make_skill(body="Read `references/guide.md`.\n")
+        refs = skill_dir / "references"
+        refs.mkdir()
+        value = "supersecretvalue"
+        (refs / "guide.md").write_text(f"password: {value}\n", encoding="utf-8")
+        errors, warnings = validate.validate_skill(skill_dir)
+        self.assertTrue(any("hard-coded credential" in w for w in warnings))
+        self.assertFalse(any(value in w for w in warnings))
+        code, _, _ = self.run_cli(["--strict", str(skill_dir)])
+        self.assertEqual(code, 1)
+
+    def test_todos_are_checked_in_all_bundled_text_files(self):
+        skill_dir = self.make_skill(body="Read `references/guide.md` and run `scripts/tool.sh`.\n")
+        refs = skill_dir / "references"
+        scripts = skill_dir / "scripts"
+        refs.mkdir(); scripts.mkdir()
+        (refs / "guide.md").write_text("TODO: finish the guide\n", encoding="utf-8")
+        (scripts / "tool.sh").write_text("# TODO: implement\necho ok\n", encoding="utf-8")
+        errors, warnings = validate.validate_skill(skill_dir)
+        self.assertTrue(any("references/guide.md" in w and "TODO" in w for w in warnings))
+        self.assertTrue(any("scripts/tool.sh" in w and "TODO" in w for w in warnings))
+        (refs / "guide.md").write_text("TODO: finish the guide # validate:ignore-todo\n", encoding="utf-8")
+        errors, warnings = validate.validate_skill(skill_dir)
+        self.assertFalse(any("references/guide.md" in w and "TODO" in w for w in warnings))
+
+    def test_every_symlink_is_reported_and_external_is_error(self):
+        skill_dir = self.make_skill(body="Read `references/guide.md`.\n")
+        refs = skill_dir / "references"
+        refs.mkdir()
+        (refs / "guide.md").write_text("guide\n", encoding="utf-8")
+        (refs / "inside").symlink_to("guide.md")
+        errors, warnings = validate.validate_skill(skill_dir)
+        self.assertTrue(any("symlink inside" in w and "references/inside" in w for w in warnings))
+        outside = self.tmp / "outside.txt"
+        outside.write_text("outside\n", encoding="utf-8")
+        (refs / "outside").symlink_to(outside)
+        errors, warnings = validate.validate_skill(skill_dir)
+        self.assertTrue(any("symlink escapes" in e and "references/outside" in e for e in errors))
 
     def test_invalid_utf8_is_reported_without_traceback(self):
         skill_dir = self.tmp / "my-skill"

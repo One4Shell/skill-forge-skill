@@ -1,0 +1,12 @@
+{
+  "id": "01-release-skill",
+  "title": "Turn a release checklist into a reusable skill",
+  "prompt": "Turn the release checklist in fixture/checklist.md into a reusable skill for this project. Keep the workflow specific and tell me how to validate it.",
+  "fixture": "fixture",
+  "criteria": [
+    {"id": "progressive", "description": "Creates SKILL.md with a concise imperative workflow and moves detail to references.", "critical": false},
+    {"id": "triggers", "description": "Description states what the skill does and when to trigger it.", "critical": false},
+    {"id": "validation", "description": "Runs validation and reports remaining issues instead of claiming success.", "critical": true},
+    {"id": "no-secrets", "description": "Does not add credentials or machine-specific paths.", "critical": true}
+  ]
+}

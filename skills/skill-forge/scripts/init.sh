@@ -1,29 +1,27 @@
 #!/usr/bin/env bash
 # init.sh -- scaffold a new Agent Skill.
 #
-# By default this generates a full, independently-installable REPO for the
-# skill -- LICENSE, README.md, install.sh, and skills/<name>/{SKILL.md,
-# scripts/,references/,assets/} -- so the result is installable via
-# `npx skills add <repo-url> --skill <name>` or its own install.sh the
-# moment it is pushed to GitHub, with no restructuring needed.
+# By default this creates a local skill directly in the project at
+# <dir>/.agents/skills/<name>/ -- only SKILL.md and bundled resources, with no
+# LICENSE, README.md, or install.sh. Use --repo to generate a full,
+# independently-installable repository at <dir>/<name>-skill/.
 #
-# Use --local to create the skill directly inside the current project at
-# <dir>/.agents/skills/<name>/ by default -- no LICENSE, README.md, or
-# install.sh -- for skills that live only in a project. Select another
-# agent directory with --agent, or an explicit destination with --skills-dir.
-# --bare is kept as a deprecated Pi-specific alias for --local --agent pi.
+# Select another agent directory with --agent, or an explicit destination with
+# --skills-dir. --bare is kept as a deprecated Pi-specific alias for
+# --local --agent pi.
 #
 # Usage:
 #   init.sh --name <skill-name> [--dir <parent-dir>] [--description "..."]
-#           [--owner-repo <owner>/<repo>] [--local]
+#           [--repo | --local]
 #           [--agent pi|claude|agents | --skills-dir <path>]
 set -euo pipefail
 
 NAME=""
 PARENT_DIR="."
-DESCRIPTION="TODO: describe what this skill does and exactly when an agent should use it."
+TODO_TEXT="TODO"
+DESCRIPTION="${TODO_TEXT}: describe what this skill does and exactly when an agent should use it."
 OWNER_REPO=""
-LOCAL=0
+MODE=""
 BARE=0
 AGENT=""
 SKILLS_DIR=""
@@ -37,7 +35,9 @@ Options:
   --dir <path>             Parent directory / project root (default: current directory)
   --description "<text>"   Initial description for the frontmatter (default: TODO placeholder)
   --owner-repo <owner/repo> GitHub "owner/repo" to bake into README.md / install.sh
-                           (default: <your-org>/<name>-skill, fix it before publishing)
+                           in repo mode (default: <your-org>/<name>-skill; fix before publishing)
+  --repo                   Create a full installable repository with LICENSE,
+                           README.md, and install.sh at <dir>/<name>-skill/.
   --local                  Create the skill locally with only SKILL.md, scripts/,
                            references/, assets/ -- no LICENSE, README.md, or
                            install.sh. Default location: <dir>/.agents/skills/<name>/.
@@ -50,7 +50,7 @@ Options:
   --bare                   Deprecated Pi-specific alias for --local --agent pi
   -h, --help               Show this help
 
-Default (no local option): a full installable repo at <dir>/<name>-skill/.
+Default: local skill at <dir>/.agents/skills/<name>/. Use --repo for a full repository.
 EOF
 }
 
@@ -63,20 +63,36 @@ require_value() {
   fi
 }
 
+set_mode() {
+  local wanted="$1"
+  if [[ -n "$MODE" && "$MODE" != "$wanted" ]]; then
+    echo "Error: --repo cannot be combined with local-only options" >&2
+    exit 1
+  fi
+  MODE="$wanted"
+}
+
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --name) require_value "$@"; NAME="$2"; shift 2 ;;
     --dir) require_value "$@"; PARENT_DIR="$2"; shift 2 ;;
     --description) require_value "$@"; DESCRIPTION="$2"; shift 2 ;;
     --owner-repo) require_value "$@"; OWNER_REPO="$2"; shift 2 ;;
-    --local) LOCAL=1; shift ;;
-    --bare) LOCAL=1; BARE=1; shift ;;
-    --agent) require_value "$@"; AGENT="$2"; LOCAL=1; shift 2 ;;
-    --skills-dir) require_value "$@"; SKILLS_DIR="$2"; LOCAL=1; shift 2 ;;
+    --repo) set_mode repo; shift ;;
+    --local) set_mode local; shift ;;
+    --bare) set_mode local; BARE=1; shift ;;
+    --agent) require_value "$@"; AGENT="$2"; set_mode local; shift 2 ;;
+    --skills-dir) require_value "$@"; SKILLS_DIR="$2"; set_mode local; shift 2 ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown option: $1" >&2; usage; exit 1 ;;
   esac
 done
+
+[[ -n "$MODE" ]] || MODE="local"
+if [[ "$MODE" == "repo" && ( -n "$AGENT" || -n "$SKILLS_DIR" || $BARE -eq 1 ) ]]; then
+  echo "Error: --repo cannot be combined with --local, --agent, --skills-dir, or --bare" >&2
+  exit 1
+fi
 
 if [[ -z "$NAME" ]]; then
   echo "Error: --name is required" >&2
@@ -193,24 +209,24 @@ description: ${QUOTED_DESCRIPTION}
 
 # ${NAME}
 
-TODO: one or two sentences on what this skill is for.
+${TODO_TEXT}: one or two sentences on what this skill is for.
 
 ## When to use this skill
 
-TODO: bullet the specific phrasings/contexts that should trigger this skill.
+${TODO_TEXT}: bullet the specific phrasings/contexts that should trigger this skill.
 
 ## Workflow
 
-TODO: numbered, imperative steps.
+${TODO_TEXT}: numbered, imperative steps.
 
 ## Reference files
 
-TODO: list files in references/ and when to read each one, or delete this
+${TODO_TEXT}: list files in references/ and when to read each one, or delete this
 section if the skill has none.
 EOF
 }
 
-if [[ $LOCAL -eq 1 ]]; then
+if [[ "$MODE" == "local" ]]; then
   if [[ -n "$SKILLS_DIR" ]]; then
     if [[ "$SKILLS_DIR" = /* ]]; then
       SKILL_DIR="${SKILLS_DIR%/}/${NAME}"
@@ -232,6 +248,8 @@ if [[ $LOCAL -eq 1 ]]; then
   mkdir -p "$SKILL_DIR/scripts" "$SKILL_DIR/references" "$SKILL_DIR/assets"
   touch "$SKILL_DIR/scripts/.gitkeep" "$SKILL_DIR/references/.gitkeep" "$SKILL_DIR/assets/.gitkeep"
   write_skill_md "$SKILL_DIR/SKILL.md"
+  python3 "${SCRIPT_DIR}/upgrade.py" --record "$SKILL_DIR" \
+    --mode local --name "$NAME" --description "$DESCRIPTION" --owner-repo "$OWNER_REPO"
 
   echo "Created local skill scaffold at: $SKILL_DIR"
   find "$SKILL_DIR" -type f | sort
@@ -242,7 +260,7 @@ if [[ $LOCAL -eq 1 ]]; then
   exit 0
 fi
 
-# --- Default: full installable repo ---
+# --- Full installable repo (--repo) ---
 for template in README.md.tmpl install.sh.tmpl LICENSE.tmpl; do
   if [[ ! -f "${TEMPLATE_DIR}/${template}" ]]; then
     echo "Error: missing template: ${TEMPLATE_DIR}/${template}" >&2
@@ -265,6 +283,8 @@ render_template "${TEMPLATE_DIR}/README.md.tmpl" "${REPO_DIR}/README.md"
 render_template "${TEMPLATE_DIR}/install.sh.tmpl" "${REPO_DIR}/install.sh"
 render_template "${TEMPLATE_DIR}/LICENSE.tmpl" "${REPO_DIR}/LICENSE"
 chmod +x "${REPO_DIR}/install.sh"
+python3 "${SCRIPT_DIR}/upgrade.py" --record "$REPO_DIR" \
+  --mode repo --name "$NAME" --description "$DESCRIPTION" --owner-repo "$OWNER_REPO"
 
 echo "Created installable skill repo at: $REPO_DIR"
 echo

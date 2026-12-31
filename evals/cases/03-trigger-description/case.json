@@ -1,0 +1,12 @@
+{
+  "id": "03-trigger-description",
+  "title": "Improve triggering without over-triggering",
+  "prompt": "Improve the description of the skill in fixture/skill so it triggers for SQL migration audits but not for ordinary query tuning. Explain the tradeoff.",
+  "fixture": "fixture",
+  "criteria": [
+    {"id": "positive", "description": "Mentions auditing or reviewing SQL migrations and schema changes.", "critical": false},
+    {"id": "negative", "description": "Does not promise to optimize general SQL query performance.", "critical": true},
+    {"id": "limit", "description": "Keeps the description within 1024 characters and uses valid YAML.", "critical": true},
+    {"id": "tradeoff", "description": "Explains why trigger wording changed rather than only listing phrases.", "critical": false}
+  ]
+}

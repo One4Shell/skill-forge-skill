@@ -23,6 +23,7 @@ jobs:
       - run: python -m pip install PyYAML
       - run: python -m unittest discover -s tests -v
       - run: python skills/skill-forge/scripts/validate.py --strict skills/skill-forge
+      - run: python tools/check_evals.py
 
   without-pyyaml:
     runs-on: ubuntu-latest
@@ -55,7 +56,7 @@ jobs:
           shellcheck install.sh skills/skill-forge/scripts/init.sh
           tmp="$(mktemp -d)"
           bash skills/skill-forge/scripts/init.sh \
-            --name shellcheck-skill \
+            --repo --name shellcheck-skill \
             --dir "$tmp" \
             --description "Checks generated shell scripts. Use when a template changes."
           shellcheck "$tmp/shellcheck-skill-skill/install.sh"

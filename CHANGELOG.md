@@ -4,6 +4,65 @@ All notable changes are documented here. Versions follow
 [Semantic Versioning](https://semver.org/); release tags are `vX.Y.Z`.
 Version numbers in `SKILL.md` metadata and in this file must match.
 
+## [2.0.0] - 2026-12-31
+
+### Added
+
+- Automatic trigger-eval runner with a structured adapter contract and
+  description-candidate evaluation on dev/holdout cases. Description changes
+  are written only on explicit request and only when holdout does not worsen.
+- `scripts/upgrade.py`: hash-backed updates for generated repos. Modified
+  files become conflicts; legacy repos require explicit per-file selection.
+- Generator metadata in new generated skills and repositories.
+
+### Changed
+
+- `init.sh` now defaults to local mode. Repo mode is explicit with `--repo`.
+  This is a breaking change for callers that omitted the mode flag.
+- SKILL.md body reduced below 100 non-blank lines; option descriptions are
+  no longer duplicated between scripts and documentation.
+
+## [1.4.0] - 2026-12-31
+
+### Changed
+
+- Generated-file metadata and upgrading support.
+- Single source for option lists: `init.sh --help` and `install.sh --help`.
+- Default scaffolding mode changed to local in the agent workflow.
+
+## [1.3.0] - 2026-12-31
+
+### Added
+
+- Three behavioral eval cases and a versioned with/without-skill results
+  protocol, plus a lightweight schema and fixture checker.
+
+## [1.2.0] - 2026-12-31
+
+### Fixed
+
+- Validator now detects `.env` files and high-confidence secrets, checks
+  every symlink, and reports TODO placeholders in all bundled text files.
+- Documentation matches the implemented checks and severities.
+
+## [1.1.1] - 2026-12-31
+
+### Fixed
+
+- `--prune` no longer deletes arbitrary files under the destination. Installs
+  record owned files and hashes in `.skill-install-manifest.json`; prune
+  deletes only unmodified owned files absent from the source. Unlisted,
+  modified, and symlinked files are retained.
+- Prune refuses destinations without a valid matching manifest. `--adopt`
+  records an existing matching installation without modifying files.
+- Generated installers inherit the fix from the shared template.
+
+### Upgrade note
+
+Repositories generated with earlier versions still contain the old installer.
+Replace it from the updated template or regenerate the repo, then run
+`./install.sh --adopt` before using `--prune`.
+
 ## [1.1.0] - 2026-12-28
 
 First versioned release.

@@ -5,22 +5,22 @@ should live:
 
 | Mode | Flag | Output | Use when |
 | --- | --- | --- | --- |
-| Repo (default) | none | `<dir>/<name>-skill/` with `LICENSE`, `README.md`, `install.sh`, `skills/<name>/` | The skill should be shared/published as its own GitHub repo |
-| Local | `--local` | `<dir>/.agents/skills/<name>/` by default, with `SKILL.md` + resource dirs only | The skill only lives inside the current project |
+| Local (default) | none or `--local` | `<dir>/.agents/skills/<name>/` by default, with `SKILL.md` + resource dirs only | The skill only lives inside the current project |
+| Repo | `--repo` | `<dir>/<name>-skill/` with `LICENSE`, `README.md`, `install.sh`, `skills/<name>/` | The skill should be shared/published as its own GitHub repo |
 
 Local mode can select another destination: `--agent pi|claude|agents`
 maps to `.pi/skills/`, `.claude/skills/`, or `.agents/skills/`, while
 `--skills-dir <path>` names a skills directory explicitly (relative to
-`--dir`, or absolute). `--agent` and `--skills-dir` imply `--local` and are
-mutually exclusive. `--bare` is a deprecated Pi-specific alias for
-`--local --agent pi`: it produces `<dir>/.pi/skills/<name>/` and prints a
-deprecation warning.
+`--dir`, or absolute). `--agent` and `--skills-dir` imply local mode and are
+mutually exclusive with `--repo`. `--bare` is a deprecated Pi-specific alias
+for `--local --agent pi`. Run `init.sh --help` for the canonical option list;
+this document describes behavior rather than duplicating every flag.
 
 ## Repo mode
 
 Every skill meant to be distributed should be shaped as its own installable
 repo — not just a loose folder someone has to manually place in the right
-spot. That is what `scripts/init.sh` scaffolds by default.
+spot. That is what `scripts/init.sh --repo` scaffolds.
 
 A bare skill folder (`SKILL.md` + `scripts/` + `references/`) is easy to
 write but awkward to *share*: the recipient has to know which agent-specific
@@ -58,7 +58,7 @@ the repo root) matters: it's what lets `npx skills add <repo-url> --skill
 
 ## How `scripts/init.sh` builds this
 
-By default (no `--local` flag), `init.sh`:
+With `--repo`, `init.sh`:
 
 1. Creates `<dir>/<name>-skill/skills/<name>/` with a starter `SKILL.md`
    and empty `scripts/`, `references/`, `assets/`.
@@ -76,6 +76,8 @@ By default (no `--local` flag), `init.sh`:
    - `{{DESCRIPTION}}` → the `--description` value, dropped into the README
    - `{{YEAR}}` → current year, for the license copyright line
 3. Makes `install.sh` executable.
+4. Records generated files and their hashes in `.skill-forge-generated.json`
+   so `scripts/upgrade.py` can update untouched files later.
 
 `init.sh` rejects invalid skill names (must be lowercase-hyphenated, at most
 64 characters), descriptions over 1024 characters, and control
@@ -85,10 +87,11 @@ broken template bundle cannot leave a partial scaffold. Both `init.sh` and
 generated `install.sh` fail clearly when an option that needs a value is
 missing one.
 
-Pass `--local` to skip steps 2–3 and get only a local skill folder with
-`SKILL.md` and the empty resource directories. The default is
-`<dir>/.agents/skills/<name>/`; use `--agent` or `--skills-dir` for another
-destination.
+Without `--repo`, `init.sh` creates only a local skill folder with
+`SKILL.md`, a small generator marker, and empty resource directories. The
+default is `<dir>/.agents/skills/<name>/`; use `--agent` or `--skills-dir`
+for another destination. The agent chooses repo mode only when sharing or
+publishing is part of the request; when unclear it uses local mode.
 
 ## Local mode
 
@@ -117,22 +120,49 @@ directory and always fetch the configured repository. The tarball is
 extracted with its top-level directory stripped and checked for
 `skills/<name>/SKILL.md` before copying.
 
-`--ref` selects a branch, tag, or full ref (for example `refs/tags/v1.2.0`),
-with environment fallbacks `<PREFIX>_REF` and the deprecated
-`<PREFIX>_BRANCH`; the default is `main`. `--force` overwrites files,
-`--prune --force` removes files under the installed skill directory that
-are absent from the source, and destinations that are symlinks, root, or
-home are refused.
+Run `install.sh --help` for the option list. `--ref` selects a branch, tag,
+or full ref (for example `refs/tags/v1.2.0`), with environment fallbacks
+`<PREFIX>_REF` and the deprecated `<PREFIX>_BRANCH`; the default is `main`.
+`--force` overwrites files, and destinations that are symlinks, root, or home
+are refused.
 
-## Checklist before publishing a generated repo
+Installs write `.skill-install-manifest.json` with the skill name and hashes
+of files owned by the installer. `--prune --force` deletes only owned regular
+files that are absent from the new source and whose hash is unchanged.
+Unlisted files, modified files, and symlinks are kept with a message. Prune
+refuses destinations without a valid matching manifest. For an installation
+created before manifests existed, run `install.sh --adopt` once: it records
+only files that match the source, without writing or deleting payload files.
+Then `--prune` can be used safely.
+
+## Updating a generated repo
+
+From a skill-forge installation, run:
+
+```bash
+python3 <skill-dir>/scripts/upgrade.py <repo> --check
+python3 <skill-dir>/scripts/upgrade.py <repo> --apply
+```
+
+The upgrade replaces a generated file only when its current hash still
+matches the hash recorded in `.skill-forge-generated.json`. Locally modified
+files are shown as conflicts with a diff and left untouched; missing files
+are not restored without `--restore-missing`. Replaced files are copied to
+`.skill-forge-backup/<timestamp>/` first.
+
+A legacy repo without a marker is check-only. To replace specific files,
+review the output and pass one or more `--file <relative-path>` options with
+`--apply`; the command backs each file up before writing and records only
+files it can verify as generated.
 
 - [ ] Replace the `<your-org>/<name>-skill` placeholder in `README.md` and
       `install.sh` with the real GitHub `owner/repo` (or pass `--owner-repo`
       to `init.sh` up front to avoid this step)
 - [ ] `SKILL.md` frontmatter and body are filled in (no leftover `TODO`s)
 - [ ] `python3 scripts/validate.py --strict skills/<name>` passes (with PyYAML installed for full YAML validation)
-- [ ] `python3 scripts/validate.py --strict` reports no TODO placeholders,
-      secret files, symlinks, or undocumented bundled resources
+- [ ] `python3 scripts/validate.py --strict` reports no TODO placeholders
+      in any bundled text file, secret files or high-confidence credentials,
+      symlinks, or undocumented bundled resources
 - [ ] `install.sh` was actually run once against a scratch directory to
       confirm it places files correctly — don't just eyeball it
 - [ ] For a release, the README or install instructions pin a tag ref and

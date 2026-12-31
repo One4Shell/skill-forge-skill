@@ -99,7 +99,7 @@ class TestPackageSkill(unittest.TestCase):
         out_path = self.tmp / "out.skill"
 
         code, stdout, stderr = self.run_cli(
-            [str(skill_dir), "--out", str(out_path)]
+            [str(skill_dir), "--out", str(out_path), "--allow-invalid"]
         )
         self.assertEqual(code, 0, stderr)
         self.assertIn("Skipping symlink", stderr)

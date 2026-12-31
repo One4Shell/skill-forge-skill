@@ -10,6 +10,7 @@ errors.
 """
 from __future__ import annotations
 
+import os
 import re
 import sys
 from pathlib import Path
@@ -61,6 +62,29 @@ TRIGGER_CUES = (
 BUNDLED_PATH_RE = re.compile(
     r"(?<![\w./-])(?:\./)?(?:scripts|references|assets)/[^\s`\"'<>()\[\]{}]+"
 )
+
+IGNORE_TODO_MARKER = "validate:ignore-todo"
+SKIP_DIRS = {"__pycache__", ".git", ".venv", "node_modules"}
+TODO_SCAN_ROOTS = ("SKILL.md", "references", "scripts", "assets")
+SECRET_VALUE_PLACEHOLDERS = (
+    "example", "placeholder", "changeme", "change-me", "your_", "your-",
+    "dummy", "redacted", "sample", "test", "none", "null", "false", "${", "$",
+    "{{", "}}", "{", "}", "<", "xxx", "****",
+)
+HIGH_CONFIDENCE_SECRET_PATTERNS = (
+    ("private key block", re.compile(r"-----BEGIN (?:RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----")),
+    ("AWS access key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
+    ("GitHub token", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b")),
+    ("GitHub fine-grained token", re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}\b")),
+    ("Slack token", re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b")),
+    ("provider API key", re.compile(r"\bsk-(?:proj-|ant-)?[A-Za-z0-9_-]{20,}\b")),
+)
+GENERIC_SECRET_RE = re.compile(
+    r"(?i)\b(?:password|passwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token)\b"
+    r"\s*[:=]\s*[\"']?([^\s\"']{8,})"
+)
+ENV_NAME_RE = re.compile(r"^\.env(?:\.(?!example$|sample$|template$)[A-Za-z0-9_-]+)?$")
+
 
 FRONTMATTER_RE = re.compile(r"^---\n(.*?)\n---(?:\n(.*))?$", re.DOTALL)
 
@@ -209,6 +233,101 @@ def _body_mentions_path(body: str, rel: str) -> bool:
     return re.search(pattern, body) is not None
 
 
+def _walk_files(skill_dir: Path):
+    """Yield existing paths without following symlinked directories."""
+    for root, dirs, files in os.walk(skill_dir, followlinks=False):
+        root_path = Path(root)
+        dirs[:] = sorted(
+            d for d in dirs
+            if not (root_path / d).is_symlink() and d not in SKIP_DIRS
+        )
+        for name in sorted(files):
+            yield root_path / name
+
+
+def _read_text(path: Path) -> str | None:
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        return None
+    if b"\0" in raw:
+        return None
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+
+
+def _scan_todos(skill_dir: Path, warnings: list[str]) -> None:
+    for path in _walk_files(skill_dir):
+        if path.is_symlink():
+            continue
+        text = _read_text(path)
+        if text is None:
+            continue
+        rel = path.relative_to(skill_dir).as_posix()
+        hits = [
+            str(number)
+            for number, line in enumerate(text.splitlines(), start=1)
+            if TODO_RE.match(line) and IGNORE_TODO_MARKER not in line
+        ]
+        if hits:
+            warnings.append(
+                f"{rel} still contains TODO placeholders on line(s) " + ", ".join(hits)
+            )
+
+
+def _scan_symlinks(skill_dir: Path, errors: list[str], warnings: list[str]) -> None:
+    links = sorted(p for p in _walk_files(skill_dir) if p.is_symlink())
+    links.extend(
+        sorted(
+            Path(root) / d
+            for root, dirs, _ in os.walk(skill_dir, followlinks=False)
+            for d in dirs
+            if (Path(root) / d).is_symlink()
+        )
+    )
+    seen: set[Path] = set()
+    for path in links:
+        if path in seen:
+            continue
+        seen.add(path)
+        rel = path.relative_to(skill_dir).as_posix()
+        try:
+            path.resolve(strict=False).relative_to(skill_dir)
+        except (OSError, ValueError):
+            errors.append(f"symlink escapes the skill directory: {rel}")
+        else:
+            warnings.append(f"symlink inside the skill directory: {rel}")
+
+
+def _scan_secrets(skill_dir: Path, errors: list[str], warnings: list[str]) -> None:
+    for path in _walk_files(skill_dir):
+        if path.is_symlink():
+            continue
+        rel = path.relative_to(skill_dir).as_posix()
+        if ENV_NAME_RE.match(path.name):
+            errors.append(f"secret file present: {rel}")
+            continue
+        text = _read_text(path)
+        if text is None:
+            continue
+        for number, line in enumerate(text.splitlines(), start=1):
+            for label, pattern in HIGH_CONFIDENCE_SECRET_PATTERNS:
+                match = pattern.search(line)
+                if not match:
+                    continue
+                value = match.group(0).lower()
+                if any(token in value for token in ("example", "placeholder", "dummy", "sample")):
+                    continue
+                errors.append(f"possible {label} in {rel}:{number}")
+            for match in GENERIC_SECRET_RE.finditer(line):
+                value = match.group(1).lower()
+                if any(token in value for token in SECRET_VALUE_PLACEHOLDERS):
+                    continue
+                warnings.append(f"possible hard-coded credential in {rel}:{number}")
+
+
 def validate_skill(skill_dir: Path) -> tuple[list[str], list[str]]:
     """Validate a skill directory; return (errors, warnings)."""
     skill_dir = Path(skill_dir).resolve()
@@ -333,17 +452,6 @@ def validate_skill(skill_dir: Path) -> tuple[list[str], list[str]]:
             f"{MAX_BODY_LINES}-line guideline — consider moving detail into references/"
         )
 
-    todo_lines = [
-        str(number)
-        for number, line in enumerate(body.splitlines(), start=1)
-        if TODO_RE.match(line)
-    ]
-    if todo_lines:
-        warnings.append(
-            "SKILL.md body still contains TODO placeholders on line(s) "
-            + ", ".join(todo_lines)
-        )
-
     checked: set[str] = set()
 
     def check_reference(ref: str) -> None:
@@ -355,7 +463,10 @@ def validate_skill(skill_dir: Path) -> tuple[list[str], list[str]]:
         if any(ch in normalized for ch in "<>{}$"):
             return
         checked.add(normalized)
-        candidate = (skill_dir / normalized).resolve()
+        raw_candidate = skill_dir / normalized
+        if raw_candidate.is_symlink():
+            return
+        candidate = raw_candidate.resolve()
         try:
             candidate.relative_to(skill_dir)
         except ValueError:
@@ -384,12 +495,18 @@ def validate_skill(skill_dir: Path) -> tuple[list[str], list[str]]:
         if not d.exists():
             continue
         for f in sorted(d.rglob("*")):
+            if any(part in SKIP_DIRS for part in f.relative_to(skill_dir).parts):
+                continue
             if f.is_file() and f.name != ".gitkeep":
                 rel = f.relative_to(skill_dir).as_posix()
                 if not _body_mentions_path(body, rel):
                     warnings.append(
                         f"{rel} exists but is never referenced from SKILL.md body"
                     )
+
+    _scan_todos(skill_dir, warnings)
+    _scan_secrets(skill_dir, errors, warnings)
+    _scan_symlinks(skill_dir, errors, warnings)
 
     return errors, warnings
 

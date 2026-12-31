@@ -37,6 +37,7 @@ class TestInitScript(unittest.TestCase):
     def test_repo_mode_scaffold_description_and_installer(self):
         description = "Does X: use when Y & 'quoted' | pipe"
         result = self.run_init(
+            "--repo",
             "--name",
             "my-skill",
             "--dir",
@@ -180,7 +181,7 @@ class TestInitScript(unittest.TestCase):
 
     def test_numeric_name_generates_runnable_installer(self):
         result = self.run_init(
-            "--name", "3d-print", "--dir", str(self.tmp / "out"),
+            "--repo", "--name", "3d-print", "--dir", str(self.tmp / "out"),
             "--owner-repo", "acme/3d-print-skill"
         )
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -224,6 +225,18 @@ class TestInitScript(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("control characters", result.stderr)
         self.assertFalse((self.tmp / "my-skill-skill").exists())
+
+    def test_default_mode_is_local(self):
+        result = self.run_init("--name", "plain-skill", "--dir", str(self.tmp / "project"))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((self.tmp / "project" / ".agents" / "skills" / "plain-skill" / "SKILL.md").is_file())
+        self.assertFalse((self.tmp / "project" / "plain-skill-skill").exists())
+
+    def test_repo_and_local_are_mutually_exclusive(self):
+        result = self.run_init("--name", "bad-mode", "--repo", "--local", "--dir", str(self.tmp / "out"))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("cannot be combined", result.stderr)
+        self.assertFalse((self.tmp / "out").exists())
 
     def test_existing_destination_is_refused(self):
         args = ("--name", "my-skill", "--dir", str(self.tmp / "out"))

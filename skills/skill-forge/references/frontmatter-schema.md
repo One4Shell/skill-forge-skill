@@ -97,10 +97,12 @@ values. Unknown top-level fields are warnings, not errors.
 
 Warnings cover heuristic checks: missing trigger phrasing (checked against
 common English, Italian, Spanish, French, and German cues), body length,
-`TODO` placeholders, missing bundled paths, local Markdown link targets,
-and bundled files never mentioned from `SKILL.md` by their skill-relative
-path. Generic project paths such as `src/index.js` are not checked.
-Malformed YAML is an error when PyYAML is installed; without PyYAML the
-validator warns, uses a limited fallback parser, and does not validate
-structured fields such as `metadata`. Pass `--strict` to make warnings
-fail.
+`TODO` placeholders in bundled text files (a line can opt out with the
+`validate:ignore-todo` marker), missing bundled paths, local Markdown link
+targets, orphaned bundled files, low-confidence credential assignments, and
+symlinks that stay inside the skill. `.env` files, high-confidence secrets,
+and symlinks escaping the skill are errors. Generic project paths such as
+`src/index.js` are not checked. Malformed YAML is an error when PyYAML is
+installed; without PyYAML the validator warns, uses a limited fallback
+parser, and does not validate structured fields such as `metadata`. Pass
+`--strict` to make warnings fail.

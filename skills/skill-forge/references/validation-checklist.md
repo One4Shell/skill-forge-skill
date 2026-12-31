@@ -1,6 +1,9 @@
 # Validation Checklist
 
-Run `scripts/validate.py` first for mechanical checks, then review this
+Run `scripts/validate.py` first for mechanical checks: frontmatter, TODOs in
+bundled text files, local links and orphans, `.env` files and high-confidence
+secrets, and every symlink. Use `--strict` to turn warnings into failures.
+Then review this
 list by hand. These are judgment calls a linter cannot reliably make.
 
 ## Triggering
