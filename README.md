@@ -287,6 +287,18 @@ with `python3 tools/render_installer.py` when the template changes. See
 
 ---
 
+## Roadmap
+
+| Versione | Obiettivo | Interventi | Fatto quando |
+| --- | --- | --- | --- |
+| 2.0.1 | Correggere i bug | Punti 1, 2 e 4; blocco dei TODO nel packaging | Ogni caso ha un test di regressione |
+| 2.1 | Misurare | Adapter per almeno un agente (es. Claude Code), prime eval con e senza skill | Risultati pubblicati nel repo |
+| 2.2 | Semplificare | Un solo template per lo scheletro, SKILL.md più snello, lettura dei reference solo quando serve | Stessi risultati nelle eval con meno contesto |
+| 2.3 | Distribuire meglio | Release con tag, installer fissato al tag, backup con `--force` | Installazione riproducibile |
+| 3.0 | Ampliare | Adapter per più agenti, eval in CI, generazione delle candidate description | Compatibilità dichiarata e verificata |
+
+---
+
 ## License
 
 [MIT](LICENSE) — see the [LICENSE](LICENSE) file for details.
